@@ -203,6 +203,12 @@ let here = null; // device position, once "Nearest" asked for it
 // is there again on coming back (from a place, another tab); forgotten when
 // the list is shown as a list.
 const mapViews = {};
+// A place's visits: the most recent few, the rest behind "Show all", so
+// dishes and photos are close. The place whose visits are all shown stays
+// so while you edit one of them and come back.
+const RECENT_VISITS = 3;
+let allVisitsOf = '';
+
 // The month the Timeline's calendar shows (YYYY-MM; '' = this month), and
 // the day picked in it (YYYY-MM-DD; '' = today, or the month's first visit).
 let calendarMonth = '';
@@ -830,6 +836,9 @@ function renderDetail(path) {
     // Found on Foursquare: its terms ask for a link to the place there.
     r.foursquareId ? `<a href="${esc(foursquareURL(r.foursquareId))}" target="_blank" rel="noopener">🔗 View on Foursquare</a>` : '',
   ].filter(Boolean);
+  // Folding away one visit saves nothing: fold from two on.
+  const foldVisits = r.visits.length > RECENT_VISITS + 1;
+  const showAllVisits = !foldVisits || allVisitsOf === r.path;
 
   main.innerHTML = `
     <header class="bar">
@@ -855,12 +864,14 @@ function renderDetail(path) {
 
     <section class="block">
       <div class="block-head"><h2>Visits <span class="count">${r.visits.length || ''}</span></h2><button class="text-btn" id="addVisit">+ Visit</button></div>
-      ${r.visits.length ? `<ul class="rows">${sortVisits(r.visits).map((v) => `
-        <li><button class="row-btn" data-visit="${r.visits.indexOf(v)}">
+      ${r.visits.length ? `<ul class="rows" id="visitRows">${sortVisits(r.visits).map((v, i) => `
+        <li${i >= RECENT_VISITS && !showAllVisits ? ' hidden' : ''}><button class="row-btn" data-visit="${r.visits.indexOf(v)}">
           <span class="row-main"><strong>${esc(formatDateTime(v.date, 'long'))}</strong>${stars(v.rating, { size: 'small' })}</span>
           ${v.people.length ? `<small>with ${esc(v.people.join(', '))}</small>` : ''}
           ${v.notes ? `<small class="muted pre">${esc(v.notes)}</small>` : ''}
-        </button></li>`).join('')}</ul>` : '<p class="muted small">No visits yet.</p>'}
+        </button></li>`).join('')}</ul>${foldVisits ? `
+        <button type="button" class="text-btn more-visits" id="moreVisits" aria-controls="visitRows" aria-expanded="${showAllVisits}">${
+          showAllVisits ? 'Show only the recent visits' : `Show all ${r.visits.length} visits`}</button>` : ''}` : '<p class="muted small">No visits yet.</p>'}
     </section>
 
     ${isFoodPlace(r) || r.dishes.length ? `<section class="block">
@@ -902,6 +913,18 @@ function renderDetail(path) {
   for (const b of $$('[data-directions]', main)) b.addEventListener('click', () => openDirections(r));
   if (pendingVisit?.path === path) { const { index = -1, ...more } = pendingVisit; pendingVisit = null; editVisit(r, index, more); }
   $$('[data-visit]').forEach((b) => b.addEventListener('click', () => editVisit(r, Number(b.dataset.visit))));
+  $('#moreVisits')?.addEventListener('click', (e) => {
+    const all = allVisitsOf !== r.path;
+    allVisitsOf = all ? r.path : '';
+    $$('#visitRows > li').forEach((li, i) => { li.hidden = !all && i >= RECENT_VISITS; });
+    e.currentTarget.textContent = all ? 'Show only the recent visits' : `Show all ${r.visits.length} visits`;
+    e.currentTarget.setAttribute('aria-expanded', String(all));
+    // Folded again from far down the list: back to the visits, not past them.
+    if (!all) {
+      const section = $('#visitRows').closest('.block');
+      if (section.getBoundingClientRect().top < 0) section.scrollIntoView({ block: 'start' });
+    }
+  });
   $('#addDish')?.addEventListener('click', () => editDish(r, -1));
   $$('[data-dish]').forEach((b) => b.addEventListener('click', () => editDish(r, Number(b.dataset.dish))));
   $('#addPhotos').addEventListener('click', () => addPhotos(r));

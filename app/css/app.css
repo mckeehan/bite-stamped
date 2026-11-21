@@ -282,6 +282,7 @@ input[type="checkbox"] { width: 20px; height: 20px; accent-color: var(--accent);
 
 .rows { list-style: none; margin: 0; padding: 0; background: var(--surface); border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden; }
 .rows li + li { border-top: 1px solid var(--line); }
+.more-visits { display: block; margin: 10px auto 0; padding: 6px 12px; }
 .row-btn {
   display: grid;
   gap: 2px;

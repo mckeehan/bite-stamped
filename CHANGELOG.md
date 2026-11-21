@@ -20,6 +20,16 @@ The commit of each release is tagged in git with its version, `vX.Y.Z`
 without a commit of their own (1.1.0, 1.1.1, 2.0.1, 2.2.0, 2.3.0, 2.4.0,
 2.12.1), have no tag.
 
+## [2.28.0] - 2026-11-21
+
+### Changed
+
+- A place's page shows its three most recent visits, with "Show all N
+  visits" under them for the rest, so its dishes and photos are close below.
+  Opened, the list stays open for that place while you edit a visit and come
+  back; "Show only the recent visits" folds it again. Places with four
+  visits or fewer show them all.
+
 ## [2.27.0] - 2026-11-20
 
 ### Changed
