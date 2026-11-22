@@ -20,6 +20,13 @@ The commit of each release is tagged in git with its version, `vX.Y.Z`
 without a commit of their own (1.1.0, 1.1.1, 2.0.1, 2.2.0, 2.3.0, 2.4.0,
 2.12.1), have no tag.
 
+## [2.29.0] - 2026-11-22
+
+### Added
+
+- Settings → Timeline calendar: list a picked day’s visits oldest first
+  (as before) or newest first. On this device only.
+
 ## [2.28.0] - 2026-11-21
 
 ### Changed

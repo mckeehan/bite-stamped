@@ -191,6 +191,18 @@ try {
   if ((saved.v || 0) < 3) delete saved.sorts?.visited;
   Object.assign(listState.sorts, saved.sorts);
 } catch {}
+// The order of a calendar day's visits: 'oldest' first (the default) or
+// 'newest' first. On this device only, like the lists' sort order.
+const DAY_ORDERS = [['oldest', 'Oldest first'], ['newest', 'Newest first']];
+const dayOrder = {
+  get() { try { return localStorage.getItem('calendarDayOrder') === 'newest' ? 'newest' : 'oldest'; } catch { return 'oldest'; } },
+  set(order) {
+    try {
+      if (order === 'newest') localStorage.setItem('calendarDayOrder', 'newest');
+      else localStorage.removeItem('calendarDayOrder');
+    } catch {}
+  },
+};
 const rememberList = () => {
   try { localStorage.setItem('listState', JSON.stringify({ v: 3, view: listState.view, timelineView: listState.timelineView, sorts: listState.sorts })); } catch {}
 };
@@ -605,7 +617,8 @@ function renderList(tab) {
   };
   // The visits on the day picked, under the month.
   const fillAgenda = () => {
-    const list = calVisits.get(calendarDay) || [];
+    const list = [...(calVisits.get(calendarDay) || [])];
+    if (dayOrder.get() === 'newest') list.reverse();
     const box = $('#calAgenda');
     box.innerHTML = `<h2 class="day-heading">${esc(formatDay(calendarDay))}</h2>${
       list.length
@@ -2140,6 +2153,14 @@ async function renderSettings() {
       </div>
       <p class="muted small">On this device only.</p>
     </section>
+    <section class="block">
+      <h2>Timeline calendar</h2>
+      <p class="muted small">The order of the visits listed under the month for the day you pick.</p>
+      <div class="segmented" role="group" aria-label="Order of a day’s visits">${DAY_ORDERS.map(([order, label]) => `
+        <button type="button" data-day-order="${order}" aria-pressed="${dayOrder.get() === order}">${label}</button>`).join('')}
+      </div>
+      <p class="muted small">On this device only.</p>
+    </section>
     <section class="block" id="syncSection"></section>
     <section class="block" id="calendarSection" hidden></section>
     <section class="block">
@@ -2168,6 +2189,10 @@ async function renderSettings() {
   for (const b of $$('[data-appearance]')) b.addEventListener('click', () => {
     appearance.set(b.dataset.appearance);
     for (const o of $$('[data-appearance]')) o.setAttribute('aria-pressed', String(o === b));
+  });
+  for (const b of $$('[data-day-order]')) b.addEventListener('click', () => {
+    dayOrder.set(b.dataset.dayOrder);
+    for (const o of $$('[data-day-order]')) o.setAttribute('aria-pressed', String(o === b));
   });
   $('#persist')?.addEventListener('click', async () => {
     const ok = await repo.requestPersistence();
