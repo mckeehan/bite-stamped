@@ -20,6 +20,23 @@ The commit of each release is tagged in git with its version, `vX.Y.Z`
 without a commit of their own (1.1.0, 1.1.1, 2.0.1, 2.2.0, 2.3.0, 2.4.0,
 2.12.1), have no tag.
 
+## [2.30.0] - 2026-11-22
+
+### Added
+
+- The Check in and New place screens show the search's steps in one small
+  line at the bottom: where you are, your journal, the places nearby from
+  OpenStreetMap (the businesses within about 600 m, food and sights, and
+  3 km around when little is close), Search, and Foursquare. Each is done
+  (✓, with how many places it found), running (a pulsing dot, with how far
+  it got), still to come (○), skipped (–, with why) or failed (✕). Touch and
+  hold a step (or hover over it) to see what it does. Turn it off under
+  Settings → Place search and maps; on this device only.
+
+### Fixed
+
+- Two-choice switches in Settings (Timeline calendar) fill their row.
+
 ## [2.29.0] - 2026-11-22
 
 ### Added

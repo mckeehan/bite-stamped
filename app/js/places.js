@@ -85,8 +85,9 @@ const nearbyCache = new Map(); // "lat,lon/size" → { time, places }, for 10 mi
 
 // Named places of those kinds within about 3 km of `near` (or `size` degrees
 // either way: 0.005 is about 500 m), closest first.
-// `onUpdate` gets the list so far after each kind of place.
-export async function nearbyPlaces(near, onUpdate = () => {}, { size = 0.03 } = {}) {
+// `onUpdate` gets the list so far after each kind of place; `onStep` gets
+// (kinds asked, kinds in all) after each, whether it answered or not.
+export async function nearbyPlaces(near, onUpdate = () => {}, { size = 0.03, onStep = () => {} } = {}) {
   const key = `${near.lat.toFixed(3)},${near.lon.toFixed(3)}/${size}`;
   const cached = nearbyCache.get(key);
   if (cached && Date.now() - cached.time < 10 * 60_000) return cached.places;
@@ -95,7 +96,8 @@ export async function nearbyPlaces(near, onUpdate = () => {}, { size = 0.03 } = 
   const byId = new Map();
   let places = [];
   let failures = 0;
-  for (const tag of NEARBY) {
+  for (const [i, tag] of NEARBY.entries()) {
+    if (i) onStep(i, NEARBY.length);
     try {
       const hits = await nominatim(new URLSearchParams({ q: `[${tag}]`, viewbox, bounded: '1', limit: '40' }));
       for (const hit of hits) byId.set(hit.id, { ...hit, distance: distance(near, hit) });
@@ -221,7 +223,8 @@ export function locate({ fresh = false } = {}) {
 // Places (businesses, sights…) come before streets and towns.
 // With `anywhere` (places to try, maybe far away): one search over the whole
 // map (nothing is left out for being far), closest first.
-export async function searchPlaces(query, near = lastPosition, { anywhere = false } = {}) {
+// `onWider` is called when nothing was found close by and the whole map is searched.
+export async function searchPlaces(query, near = lastPosition, { anywhere = false, onWider = () => {} } = {}) {
   if (anywhere) {
     const params = new URLSearchParams({ q: query, limit: '20' });
     if (near) params.set('viewbox', [near.lon - 0.3, near.lat + 0.3, near.lon + 0.3, near.lat - 0.3].join(','));
@@ -235,7 +238,10 @@ export async function searchPlaces(query, near = lastPosition, { anywhere = fals
     const viewbox = [near.lon - d, near.lat + d, near.lon + d, near.lat - d].join(',');
     hits = await nominatim(new URLSearchParams({ q: query, limit: '20', viewbox, bounded: '1' }));
   }
-  if (!hits.length) hits = await nominatim(new URLSearchParams({ q: query, limit: '10' }));
+  if (!hits.length) {
+    if (near) onWider();
+    hits = await nominatim(new URLSearchParams({ q: query, limit: '10' }));
+  }
   return hits
     .map((p) => ({ ...p, distance: near ? distance(near, p) : undefined }))
     .sort((a, b) => b.venue - a.venue || (a.distance ?? 0) - (b.distance ?? 0));

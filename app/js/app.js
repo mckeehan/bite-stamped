@@ -203,6 +203,41 @@ const dayOrder = {
     } catch {}
   },
 };
+// The search screens' steps (check in, new place): one compact line at the
+// bottom saying which are done, running, still to come, skipped or failed.
+// Shown unless turned off in Settings, on this device only.
+const showSearchSteps = {
+  get() { try { return localStorage.getItem('searchSteps') !== 'off'; } catch { return true; } },
+  set(on) {
+    try {
+      if (on) localStorage.removeItem('searchSteps');
+      else localStorage.setItem('searchSteps', 'off');
+    } catch {}
+  },
+};
+const STEP_WORDS = { pending: 'to come', active: 'running', done: 'done', skipped: 'skipped', failed: 'failed' };
+// `steps`: [[id, label, what it does]]. Returns { set(id, state, note) }.
+function stepLine(el, steps) {
+  if (!el || !showSearchSteps.get()) { if (el) el.hidden = true; return { set() {}, get() {} }; }
+  const state = new Map(steps.map(([id]) => [id, ['pending', '']]));
+  const draw = () => {
+    el.innerHTML = steps.map(([id, label, title]) => {
+      const [s, note] = state.get(id);
+      return `<li data-state="${s}" title="${esc(title)}"><span class="visually-hidden">${STEP_WORDS[s]}: </span>${esc(label)}${
+        note === '' ? '' : ` <span class="step-note">${esc(String(note))}</span>`}</li>`;
+    }).join('');
+  };
+  draw();
+  return {
+    set(id, s, note = '') {
+      const [was, wasNote] = state.get(id);
+      if (was === s && wasNote === note) return;
+      state.set(id, [s, note]);
+      if (el.isConnected) draw();
+    },
+    get: (id) => state.get(id)[0],
+  };
+}
 const rememberList = () => {
   try { localStorage.setItem('listState', JSON.stringify({ v: 3, view: listState.view, timelineView: listState.timelineView, sorts: listState.sorts })); } catch {}
 };
@@ -1258,6 +1293,7 @@ function renderEdit(path, params, resume = null) {
       <p class="muted small place-credit" id="placeCredit"></p>
       <button type="button" class="btn more-places" id="moreFoursquare" hidden></button>
       <button type="button" class="text-btn custom-place" id="customPlace">Not there? Add a custom location</button>
+      <ol class="search-steps" id="placeSteps" aria-label="Search steps"></ol>
     </section>`}
     <form id="editForm" class="edit-form"${existing ? '' : ' hidden'}>
       ${existing ? '' : '<button type="button" class="text-btn back-to-search" id="backToSearch">‹ Search again</button>'}
@@ -1521,6 +1557,7 @@ function renderCheckIn() {
       <ul class="place-list" id="checkinList"></ul>
       <p class="muted small place-credit" id="checkinCredit"></p>
       <a class="text-btn custom-place" href="#/new?checkin=1" id="checkinMore">Not here? Search for a place</a>
+      <ol class="search-steps" id="checkinSteps" aria-label="Search steps"></ol>
     </section>`;
   const list = $('#checkinList');
   const status = $('#checkinStatus');
@@ -1531,6 +1568,14 @@ function renderCheckIn() {
   let note = '';       // what the status says without a search
   let nearest = [];    // all of them, closest first, before filtering
   let around = [];     // every business within CHECKIN_RADIUS (places.js: placesAround), once it arrives
+  const radius = formatDistance(CHECKIN_RADIUS);
+  const steps = stepLine($('#checkinSteps'), [
+    ['loc', 'Location', 'Where you are, from this device'],
+    ['journal', 'Journal', 'The places in your journal, closest first'],
+    ['around', 'Businesses', `Every named business within about ${radius} (OpenStreetMap, through Overpass)`],
+    ['nearby', 'Food & sights', `Places to eat and drink and things to see within about ${radius} (OpenStreetMap, through Nominatim)`],
+    ['wider', '3 km', 'The same kinds of places about 3 km around, when fewer than 3 are close'],
+  ]);
 
   // The full search, with what was typed.
   const searchLink = () => {
@@ -1623,9 +1668,13 @@ function renderCheckIn() {
     const run = ++loads;
     const current = () => run === loads && $('#checkinList');
     showStatus(fresh ? 'Finding where you are…' : 'Finding places around you…');
+    for (const id of ['journal', 'around', 'nearby', 'wider']) steps.set(id, 'pending');
+    steps.set('loc', 'active');
     const here = await locate({ fresh });
     if (!current()) return; // left the screen, or a newer load
     if (!here) {
+      steps.set('loc', 'failed', locate.denied ? 'not allowed' : '');
+      for (const id of ['journal', 'around', 'nearby', 'wider']) steps.set(id, 'skipped');
       status.innerHTML = locate.denied
         ? 'Allow location access to check in at the places around you, or <a href="#/new?checkin=1">search for a place</a>.'
         : 'Your location is not available. <a href="#/new?checkin=1">Search for a place</a> instead.';
@@ -1633,10 +1682,17 @@ function renderCheckIn() {
       return;
     }
     around = [];
+    steps.set('loc', 'done');
     draw(here, []);
+    steps.set('journal', 'done', journal.filter((r) => r.lat !== null && r.lon !== null).length);
     offerOfflineSave(!navigator.onLine);
     showStatus(navigator.onLine ? 'Finding places around you…' : 'You are offline: only places in your journal.');
-    if (!navigator.onLine) return;
+    if (!navigator.onLine) {
+      for (const id of ['around', 'nearby', 'wider']) steps.set(id, 'skipped', 'offline');
+      return;
+    }
+    steps.set('around', 'active');
+    steps.set('nearby', 'active');
     // Every business close by (shops, banks, churches…), in one request to
     // another service, alongside the kinds of places below: added to the
     // list whenever it arrives, so a slow answer doesn't hold anything up.
@@ -1645,7 +1701,10 @@ function renderCheckIn() {
     const finalNote = () => (!nearest.length ? 'Nothing found around you. Search for a place instead.'
       : nearest[0].distance > CHECKIN_RADIUS ? `Nothing within about ${formatDistance(CHECKIN_RADIUS)}; the nearest places:`
       : aroundPending ? 'Looking for more places around you…' : '');
-    placesAround(here, CHECKIN_RADIUS).then((found) => { around = found; }, () => {}).finally(() => {
+    placesAround(here, CHECKIN_RADIUS).then((found) => {
+      around = found;
+      if (current()) steps.set('around', 'done', found.length);
+    }, () => { if (current()) steps.set('around', 'failed'); }).finally(() => {
       aroundPending = false;
       if (!current()) return;
       draw(here, lastDraw?.[1] || []);
@@ -1655,21 +1714,27 @@ function renderCheckIn() {
       // First the small area right around you (so the nearest places aren't
       // crowded out where there are many); where OpenStreetMap has little
       // there, about 3 km around (the same search as when adding a place).
-      let nearby = await nearbyPlaces(here, (sofar) => { if (current()) draw(here, sofar); }, { size: 0.006 });
+      const counting = (id) => (n, of) => { if (current()) steps.set(id, 'active', `${n}/${of}`); };
+      let nearby = await nearbyPlaces(here, (sofar) => { if (current()) draw(here, sofar); }, { size: 0.006, onStep: counting('nearby') });
       if (!current()) return;
+      steps.set('nearby', 'done', nearby.length);
       const close = new Set([...nearby, ...around].filter((p) => distance(here, p) <= CHECKIN_RADIUS).map((p) => p.id)).size;
       if (close < 3) {
         showStatus(`${close ? 'Little' : 'Nothing'} on OpenStreetMap within about ${formatDistance(CHECKIN_RADIUS)}; looking a little further…`);
-        const wider = await nearbyPlaces(here, (sofar) => { if (current()) draw(here, [...nearby, ...sofar]); });
+        steps.set('wider', 'active');
+        const wider = await nearbyPlaces(here, (sofar) => { if (current()) draw(here, [...nearby, ...sofar]); }, { onStep: counting('wider') });
         if (!current()) return;
+        steps.set('wider', 'done', wider.length);
         nearby = [...nearby, ...wider.filter((w) => !nearby.some((n) => n.id === w.id))];
-      }
+      } else steps.set('wider', 'skipped', 'not needed');
       draw(here, nearby);
       searching = false;
       showStatus(finalNote());
     } catch {
       searching = false;
       if (current()) {
+        if (steps.get('wider') === 'active') steps.set('wider', 'failed');
+        else { steps.set('nearby', 'failed'); steps.set('wider', 'skipped'); }
         offerOfflineSave();
         showStatus('Places around you are not available right now; showing the ones in your journal.');
       }
@@ -1813,8 +1878,25 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
     lon: r.lon ?? NaN,
     mine: r,
   }));
+  // The steps at the bottom (Settings → Search steps). Search and Foursquare
+  // describe the text in `stepsFor`; typing something else sets them back.
+  const steps = stepLine($('#placeSteps'), [
+    ['loc', 'Location', at ? 'Where you were when you saved the check-in' : 'Where you are, from this device'],
+    ['journal', 'Journal', 'The places in your journal (also offline)'],
+    ['nearby', 'Nearby', 'Places to eat and drink and things to see about 3 km around (OpenStreetMap, through Nominatim)'],
+    ['search', 'Search', `Press Search: your text about ${formatDistance(SEARCH_RANGE)} around, then anywhere if nothing is found (OpenStreetMap, through Nominatim)`],
+    ['fsq', 'Foursquare', 'Through this app’s server when OpenStreetMap has no place for your text, when typing pauses with nothing matching, or by its button (needs you signed in)'],
+  ]);
+  let stepsFor = '';
+  const foursquareIdle = () => {
+    if (!sync.state.fallbackSearch) steps.set('fsq', 'skipped', 'off');
+    else if (!navigator.onLine) steps.set('fsq', 'skipped', 'offline');
+    else steps.set('fsq', 'pending');
+  };
+  foursquareIdle();
   const latest = (r) => lastVisit(r) || r.created || '';
   const byLatest = [...saved].sort((a, b) => latest(b.mine).localeCompare(latest(a.mine)));
+  steps.set('journal', 'done', saved.length);
   let candidatesFor = null;
   let candidateList = [];
   const candidates = () => {
@@ -1866,11 +1948,14 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
   const fallbackReady = (q) => sync.state.fallbackSearch && navigator.onLine && q.length >= 3;
   const runFallback = async (q, { extend = false } = {}) => {
     status.textContent = extend ? 'Searching Foursquare…' : 'Not on OpenStreetMap. Searching Foursquare…';
+    stepsFor = q;
+    steps.set('fsq', 'active');
     moreButton.disabled = true;
     moreButton.textContent = 'Searching Foursquare…';
     try {
       const results = await fallbackSearch(q, apiBase, at || undefined, { anywhere: anywhere() });
       if (input.value.trim() !== q) return;
+      steps.set('fsq', 'done', results.length);
       const before = extend ? (found ?? nearbyMatching(q)) : [];
       // Restaurants from Foursquare go above results that are only streets or towns.
       const first = !before.some((p) => p.venue || p.mine);
@@ -1884,7 +1969,7 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
         : `Foursquare found nothing more for “${q}”.`;
       render();
     } catch {
-      if (input.value.trim() === q) unavailable();
+      if (input.value.trim() === q) { steps.set('fsq', 'failed'); unavailable(); }
     } finally {
       moreButton.disabled = false;
       moreButton.textContent = `Search Foursquare for “${input.value.trim()}”`;
@@ -1948,24 +2033,33 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
 
   const findNearby = async () => {
     if (!navigator.onLine) {
+      for (const id of ['loc', 'nearby', 'search']) steps.set(id, 'skipped', 'offline');
       nearbyNote = checkingIn ? 'You are offline. Save the check-in for later, or add a custom location below.' : 'You are offline. Add a custom location below.';
       if (checkingIn) offerOfflineSave();
       return render();
     }
     nearbyNote = at ? 'Finding places around where you were…' : 'Finding places near you…';
     render();
+    steps.set('loc', at ? 'done' : 'active', at ? 'saved' : '');
     const here = at || await locate();
     position = here;
     if (!here) {
+      steps.set('loc', 'failed', locate.denied ? 'not allowed' : '');
+      steps.set('nearby', 'skipped');
       nearbyNote = locate.denied
         ? 'Allow location access to see places near you, or search by name.'
         : 'Your location is not available. Search by name instead.';
       return render();
     }
+    steps.set('loc', 'done', at ? 'saved' : '');
+    steps.set('nearby', 'active');
     try {
-      nearby = withoutDuplicates(await nearbyPlaces(here, (sofar) => { nearby = withoutDuplicates(sofar); nearbyNote = ''; render(); }));
+      nearby = withoutDuplicates(await nearbyPlaces(here, (sofar) => { nearby = withoutDuplicates(sofar); nearbyNote = ''; render(); },
+        { onStep: (n, of) => steps.set('nearby', 'active', `${n}/${of}`) }));
+      steps.set('nearby', 'done', nearby.length);
       nearbyNote = nearby.length ? '' : 'No places found nearby. Search by name instead.';
     } catch {
+      steps.set('nearby', 'failed');
       nearbyNote = 'Places nearby are not available right now. Search by name instead.';
       if (checkingIn) offerOfflineSave();
     }
@@ -1979,9 +2073,13 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
     if (!navigator.onLine) return unavailable('You are offline.');
     clearTimeout(typingTimer);
     status.textContent = 'Searching…';
+    stepsFor = q;
+    steps.set('search', 'active');
+    foursquareIdle();
     try {
-      const results = await searchPlaces(q, at || undefined, { anywhere: anywhere() });
+      const results = await searchPlaces(q, at || undefined, { anywhere: anywhere(), onWider: () => steps.set('search', 'active', 'anywhere') });
       if (input.value.trim() !== q) return;
+      steps.set('search', 'done', results.length);
       // The journal's matches and the results together, closest first (a
       // place you've been 13 miles away doesn't go above the one you're at).
       const both = closestFirst(withoutDuplicates([...nearbyMatching(q), ...results]));
@@ -1993,12 +2091,19 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
       render();
       // Only streets or towns by that name: ask Foursquare for the restaurant too.
       if (!both.some((p) => p.venue || p.mine) && fallbackReady(q)) runFallback(q, { extend: true });
+      else if (fallbackReady(q)) steps.set('fsq', 'skipped', 'not needed');
     } catch {
+      if (input.value.trim() === q) steps.set('search', 'failed');
       if (fallbackReady(q)) return runFallback(q);
       unavailable();
     }
   });
   input.addEventListener('input', () => {
+    if (stepsFor && input.value.trim() !== stepsFor) {
+      stepsFor = '';
+      steps.set('search', navigator.onLine ? 'pending' : 'skipped', navigator.onLine ? '' : 'offline');
+      foursquareIdle();
+    }
     render();
     fallbackAfterTyping();
   });
@@ -2173,6 +2278,8 @@ async function renderSettings() {
     </section>
     <section class="block">
       <h2>Place search and maps</h2>
+      <label class="check"><input type="checkbox" id="showSteps"${showSearchSteps.get() ? ' checked' : ''}> Show the search steps</label>
+      <p class="muted small">A line at the bottom of the Check in and New place screens: which searches are done (✓), running (●), still to come (○), skipped (–) or failed (✕). On this device only.</p>
       <p class="muted small">When you add a place, your rough location (if you allow it) goes to OpenStreetMap’s Nominatim service to list places nearby, and so does any text you search for. The map view loads its map images from OpenStreetMap, which shows them the area you look at. Sorting by “Nearest” uses your location on this device only.</p>
       <p class="muted small" id="fallbackNote"${sync.state.fallbackSearch ? '' : ' hidden'}>When OpenStreetMap has nothing for what you typed, the search text and your rough location (to about 100 m) go through this app’s server to Foursquare, which searches its own list of places.</p>
     </section>
@@ -2190,6 +2297,7 @@ async function renderSettings() {
     appearance.set(b.dataset.appearance);
     for (const o of $$('[data-appearance]')) o.setAttribute('aria-pressed', String(o === b));
   });
+  $('#showSteps').addEventListener('change', (e) => showSearchSteps.set(e.target.checked));
   for (const b of $$('[data-day-order]')) b.addEventListener('click', () => {
     dayOrder.set(b.dataset.dayOrder);
     for (const o of $$('[data-day-order]')) o.setAttribute('aria-pressed', String(o === b));
