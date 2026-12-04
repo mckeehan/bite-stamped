@@ -146,8 +146,8 @@ export function createSync({ store, fetch: doFetch = (...a) => fetch(...a), base
 
   async function run() {
     const online = typeof navigator === 'undefined' || navigator.onLine !== false;
-    if (!online) return set({ status: 'offline', pending: (await store.listDirty()).length });
-    if (!state.email) return set({ status: 'signed-out', pending: (await store.listDirty()).length });
+    if (!online) return set({ status: 'offline', pending: (await store.countDirty()) });
+    if (!state.email) return set({ status: 'signed-out', pending: (await store.countDirty()) });
     set({ status: 'syncing', error: '', phase: 'check', progress: null });
     try {
       await checkServer();
@@ -155,14 +155,14 @@ export function createSync({ store, fetch: doFetch = (...a) => fetch(...a), base
       await pull();
       const lastSync = new Date().toISOString();
       await store.setMeta('lastSync', lastSync);
-      set({ status: 'idle', lastSync, pending: (await store.listDirty()).length, phase: '', progress: null });
+      set({ status: 'idle', lastSync, pending: (await store.countDirty()), phase: '', progress: null });
     } catch (e) {
       if (e instanceof SignedOut) {
         await store.setMeta('account', null);
         set({ status: 'signed-out', email: null, phase: '', progress: null });
       } else {
         const offline = e instanceof TypeError; // fetch could not reach the server
-        set({ status: offline ? 'offline' : 'error', error: offline ? '' : e.message, pending: (await store.listDirty()).length, phase: '', progress: null });
+        set({ status: offline ? 'offline' : 'error', error: offline ? '' : e.message, pending: (await store.countDirty()), phase: '', progress: null });
       }
     }
   }

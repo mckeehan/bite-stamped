@@ -6,6 +6,11 @@
 // and whether it changed here since (`dirty`). A deleted file that the server
 // knows about stays behind as a tombstone (`deleted`) until the deletion is
 // synced. The `meta` table holds sync state such as the change cursor.
+//
+// A changed record also has `pending: 1`, and the `pending` index lists
+// only those (records without the property aren't in it): sync finds what to
+// upload without reading every file and image. Every write goes through
+// `flagged`, which keeps `pending` in step with `dirty`.
 
 const DB_NAME = 'bite-stamped';
 const STORE = 'files';
@@ -13,24 +18,31 @@ const META = 'meta';
 let dbPromise;
 const listeners = new Set();
 
+const PENDING = 'pending';
+function flagged(rec) {
+  const { pending, ...rest } = rec;
+  return rest.dirty ? { ...rest, pending: 1 } : rest;
+}
+
 function db() {
   dbPromise ??= new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 2);
+    const req = indexedDB.open(DB_NAME, 3);
     req.onupgradeneeded = (e) => {
       const d = req.result;
       if (e.oldVersion < 1) d.createObjectStore(STORE, { keyPath: 'path' });
-      if (e.oldVersion < 2) {
-        d.createObjectStore(META);
-        // Files from before sync existed have never been uploaded.
-        if (e.oldVersion >= 1) {
-          const files = req.transaction.objectStore(STORE);
-          files.openCursor().onsuccess = (ev) => {
-            const cursor = ev.target.result;
-            if (!cursor) return;
-            cursor.update({ ...cursor.value, rev: null, dirty: true, deleted: false });
-            cursor.continue();
-          };
-        }
+      if (e.oldVersion < 2) d.createObjectStore(META);
+      const files = req.transaction.objectStore(STORE);
+      if (e.oldVersion < 3) files.createIndex(PENDING, PENDING);
+      // Once, for files from before: before 2 (no sync yet) none had been
+      // uploaded; before 3 the changed ones aren't in the index yet.
+      if (e.oldVersion >= 1 && e.oldVersion < 3) {
+        files.openCursor().onsuccess = (ev) => {
+          const cursor = ev.target.result;
+          if (!cursor) return;
+          const rec = e.oldVersion < 2 ? { ...cursor.value, rev: null, dirty: true, deleted: false } : cursor.value;
+          if (rec.dirty || e.oldVersion < 2) cursor.update(flagged(rec));
+          cursor.continue();
+        };
       }
     };
     req.onsuccess = () => resolve(req.result);
@@ -73,9 +85,9 @@ export async function writeFile(path, data, type) {
   const bytes = await toBytes(data);
   type ??= typeof data === 'string' ? 'text/markdown' : data.type;
   const old = await getRecord(path);
-  await tx(STORE, 'readwrite', (s) => s.put({
+  await tx(STORE, 'readwrite', (s) => s.put(flagged({
     path, bytes, type: type || guessType(path), mtime: nextMtime(), rev: old?.rev ?? null, dirty: true, deleted: false,
-  }));
+  })));
   changed();
 }
 
@@ -96,7 +108,7 @@ export async function listFiles(prefix = '') {
 }
 
 function tombstone(s, rec) {
-  if (rec.rev) s.put({ path: rec.path, bytes: null, type: '', mtime: nextMtime(), rev: rec.rev, dirty: true, deleted: true });
+  if (rec.rev) s.put(flagged({ path: rec.path, bytes: null, type: '', mtime: nextMtime(), rev: rec.rev, dirty: true, deleted: true }));
   else s.delete(rec.path);
 }
 
@@ -125,8 +137,14 @@ export async function clearAll() {
 
 export { getRecord };
 
+// The changed records (to upload), through the index: nothing else is read.
 export async function listDirty() {
-  return (await tx(STORE, 'readonly', (s) => s.getAll())).filter((r) => r.dirty);
+  return tx(STORE, 'readonly', (s) => s.index(PENDING).getAll());
+}
+
+// How many there are, without reading them.
+export async function countDirty() {
+  return tx(STORE, 'readonly', (s) => s.index(PENDING).count());
 }
 
 // Runs fn(record, store) inside one read-write transaction.
@@ -142,7 +160,7 @@ function update(path, fn) {
 export async function applyRemote(path, bytes, type, rev, expectedMtime) {
   await update(path, (rec, s) => {
     if (expectedMtime !== undefined && (rec?.mtime ?? null) !== expectedMtime) return;
-    s.put({ path, bytes, type, mtime: nextMtime(), rev, dirty: false, deleted: false });
+    s.put(flagged({ path, bytes, type, mtime: nextMtime(), rev, dirty: false, deleted: false }));
   });
 }
 
@@ -155,7 +173,7 @@ export async function removeRemote(path) {
 export async function rebase(path, mtime, rev, bytes) {
   await update(path, (rec, s) => {
     if (!rec || rec.mtime !== mtime) return;
-    s.put(bytes ? { ...rec, bytes, rev, dirty: true, deleted: false, mtime: nextMtime() } : { ...rec, rev, dirty: true });
+    s.put(flagged(bytes ? { ...rec, bytes, rev, dirty: true, deleted: false, mtime: nextMtime() } : { ...rec, rev, dirty: true }));
   });
 }
 
@@ -165,7 +183,7 @@ export async function markSynced(path, mtime, rev) {
   await update(path, (rec, s) => {
     if (!rec) return;
     if (rec.deleted && rec.mtime === mtime) s.delete(path);
-    else s.put({ ...rec, rev, dirty: rec.mtime !== mtime });
+    else s.put(flagged({ ...rec, rev, dirty: rec.mtime !== mtime }));
   });
 }
 
@@ -176,7 +194,7 @@ export async function resetSync() {
   await tx(STORE, 'readwrite', (s) => {
     for (const rec of all) {
       if (rec.deleted) s.delete(rec.path);
-      else s.put({ ...rec, rev: null, dirty: true, mtime: nextMtime() });
+      else s.put(flagged({ ...rec, rev: null, dirty: true, mtime: nextMtime() }));
     }
   });
   await tx(META, 'readwrite', (s) => s.delete('cursor'));

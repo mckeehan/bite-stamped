@@ -63,6 +63,7 @@ export function memoryStore() {
     live: () => [...files.values()].filter((r) => !r.deleted).map((r) => r.path).sort(),
     getRecord: async (path) => (files.has(path) ? { ...files.get(path) } : undefined),
     listDirty: async () => [...files.values()].filter((r) => r.dirty).map((r) => ({ ...r })),
+    countDirty: async () => [...files.values()].filter((r) => r.dirty).length,
     async applyRemote(path, bytes, type, rev, expectedMtime) {
       if (expectedMtime !== undefined && (files.get(path)?.mtime ?? null) !== expectedMtime) return;
       files.set(path, { path, bytes: bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength), type, mtime: next(), rev, dirty: false, deleted: false });

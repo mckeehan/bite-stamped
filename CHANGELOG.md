@@ -20,6 +20,17 @@ The commit of each release is tagged in git with its version, `vX.Y.Z`
 without a commit of their own (1.1.0, 1.1.1, 2.0.1, 2.2.0, 2.3.0, 2.4.0,
 2.12.1), have no tag.
 
+## [2.30.2] - 2026-12-04
+
+### Changed
+
+- Sync reads only the files changed on the device, not every file and photo
+  in it, to find what to upload; counting what is waiting no longer reads
+  anything. It used to read them all up to twice a sync, and syncs run after
+  every save, when the app comes to the front and every 5 minutes. The
+  device's database gets an index of the changed files the first time the
+  new version opens (one pass over the files, once).
+
 ## [2.30.1] - 2026-12-04
 
 ### Changed
