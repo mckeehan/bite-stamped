@@ -20,6 +20,20 @@ The commit of each release is tagged in git with its version, `vX.Y.Z`
 without a commit of their own (1.1.0, 1.1.1, 2.0.1, 2.2.0, 2.3.0, 2.4.0,
 2.12.1), have no tag.
 
+## [2.30.1] - 2026-12-04
+
+### Changed
+
+- Check in and New place list the places nearby in a second or two when
+  OpenStreetMap's Overpass service answers, instead of about 10 seconds:
+  Overpass (one request) and Nominatim (one kind of place a second) are
+  asked at the same time, and Nominatim stops when Overpass answers. When
+  Overpass is slow or down, Nominatim's list is shown as before; the search
+  steps then say "backup" with its progress. Overpass gets 10 seconds at
+  most, and is asked again only when it says it is busy. New place now asks
+  Overpass too, and picking a place found without a town looks the town up.
+- On Check in, the search steps are Location, Journal, Nearby and 3 km.
+
 ## [2.30.0] - 2026-11-22
 
 ### Added

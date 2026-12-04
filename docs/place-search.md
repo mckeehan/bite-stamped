@@ -6,13 +6,22 @@ offline.
 
 ## OpenStreetMap (always on)
 
-The app asks OpenStreetMap's [Nominatim](https://nominatim.org/) service
-directly from the browser. The code is in [`app/js/places.js`](../app/js/places.js).
+The app asks OpenStreetMap's [Nominatim](https://nominatim.org/) service and
+its [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) (at
+`overpass-api.de`) directly from the browser. The code is in
+[`app/js/places.js`](../app/js/places.js).
 
 - **Nearby:** when the screen opens, it lists places (restaurants, fast
   food, cafés, bakeries, pubs, bars, ice cream, breweries, museums and
   sights) within about 3 km of you,
-  closest first. Typing filters this list on the device.
+  closest first. Typing filters this list on the device. They come from
+  Overpass, in one request, and at the same time from Nominatim, which can
+  only look up one kind of place at a time, a second apart (about 10
+  seconds for them all). Whichever answers first fills the list: when
+  Overpass answers, Nominatim stops; when Overpass is slow (after 10
+  seconds the app gives up on it) or down, Nominatim's list is the one
+  shown. Overpass leaves out the town, so picking one of its places looks
+  the address up from the location.
 - **Your journal:** places you've visited ("✓ Visited") or want to try
   ("✓ On your to-try list") are in the list too, even when OpenStreetMap
   doesn't have them. Before you type: with your location, those within about
@@ -29,6 +38,17 @@ directly from the browser. The code is in [`app/js/places.js`](../app/js/places.
 Nominatim's [usage policy](https://operations.osmfoundation.org/policies/nominatim/)
 allows at most one request per second and no search-as-you-type, so the app
 spaces its requests out and only searches Nominatim when you press Search.
+
+## Search steps
+
+A line at the bottom of the Check in and New place screens shows each step
+of the search: where you are, your journal, the places nearby (and 3 km
+around, on Check in), Search and Foursquare. Each is done (✓, with how many
+places it found), running (a pulsing dot; "backup 4/10" when Overpass
+didn't answer and Nominatim is on its fourth kind of place), still to come
+(○), skipped (–, with why) or failed (✕). Touch and hold a step to see what
+it does. **Settings → Place search and maps → Show the search steps** turns
+it off on that device.
 
 ## A location from the address
 
@@ -61,15 +81,14 @@ The + on the Timeline is for checking in where you are: it lists the places
 within about 600 m, closest first, from your journal and from OpenStreetMap.
 From OpenStreetMap it lists every named business and place to visit that
 close (shops, banks, churches, offices, doctors, petrol stations, parks…),
-asked for in one request to its [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API)
-at `overpass-api.de` (Nominatim can only look up one kind of place at a
-time, a second apart), and, at the same time, the kinds above from Nominatim.
-The Overpass answer can take a while; its places join the list when it
-arrives ("Looking for more places around you…" until then), so the rest
-never waits for it. Overpass leaves out the town, so checking in at one of
-its places looks the address up first. Where there are fewer than three
-places that close, it also searches about 3 km around (the kinds above) and
-lists the nearest ten, saying that nothing is within 600 m. Tapping one records a visit for the current date and time
+asked for in one request to Overpass, and, at the same time, the kinds
+above from Nominatim, as on the new place screen: the list fills as
+Nominatim's answers come, and when Overpass answers (usually in a second or
+two) its places complete it and Nominatim stops. Overpass leaves out the
+town, so checking in at one of its places looks the address up first. Where
+there are fewer than three places that close, it also searches about 3 km
+around (the kinds above, the same two ways) and lists the nearest ten,
+saying that nothing is within 600 m. Tapping one records a visit for the current date and time
 straight away and opens it, to add a rating, people and notes ("Add to
 Journal" keeps them; the X in the corner takes the check-in back, removing the
 visit, and the place if the check-in added it). Offline, it

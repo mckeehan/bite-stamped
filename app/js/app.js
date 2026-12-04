@@ -1494,6 +1494,36 @@ let pendingVisit = null; // { path, index }: open that visit (-1: a new one) on 
 
 const SEARCH_RANGE = 32000; // meters: about how far Search looks (places.js: searchPlaces)
 const CHECKIN_RADIUS = 600; // meters: "here" is a short walk at most
+const WIDER_RADIUS = 3000; // meters: where to look when little is that close
+
+// Places around `here` from OpenStreetMap: one request to Overpass and, at
+// the same time, Nominatim's slower search for places to eat and drink and
+// things to see (one kind a second; places.js: nearbyPlaces), so an Overpass
+// that is slow or down costs nothing. When Overpass answers, Nominatim stops.
+// `onSoFar(places)` gets Nominatim's places as they come; `onBackup(n, of)`
+// its progress once Overpass has failed. Resolves to { overpass, nominatim }
+// (overpass is null when it failed); rejects when both fail.
+async function placesNear(here, { meters, only = '', size, onSoFar = () => {}, onBackup = () => {} }) {
+  const stop = new AbortController();
+  let sofar = [];
+  let progress = [0, 0];
+  let overpassFailed = false;
+  const slow = nearbyPlaces(here, (places) => { sofar = places; if (!stop.signal.aborted) onSoFar(places); }, {
+    size,
+    signal: stop.signal,
+    onStep: (n, of) => { progress = [n, of]; if (overpassFailed) onBackup(n, of); },
+  });
+  slow.catch(() => {});
+  try {
+    const overpass = await placesAround(here, meters, { only });
+    stop.abort();
+    return { overpass, nominatim: sofar };
+  } catch {
+    overpassFailed = true;
+    onBackup(...progress);
+    return { overpass: null, nominatim: await slow };
+  }
+}
 
 async function checkIn(place) {
   const visit = { date: now(), rating: 0, people: [], notes: '' };
@@ -1572,9 +1602,8 @@ function renderCheckIn() {
   const steps = stepLine($('#checkinSteps'), [
     ['loc', 'Location', 'Where you are, from this device'],
     ['journal', 'Journal', 'The places in your journal, closest first'],
-    ['around', 'Businesses', `Every named business within about ${radius} (OpenStreetMap, through Overpass)`],
-    ['nearby', 'Food & sights', `Places to eat and drink and things to see within about ${radius} (OpenStreetMap, through Nominatim)`],
-    ['wider', '3 km', 'The same kinds of places about 3 km around, when fewer than 3 are close'],
+    ['around', 'Nearby', `Every named place within about ${radius}, from OpenStreetMap: one request to Overpass, and meanwhile the places to eat and drink and things to see through Nominatim (one kind a second; “backup” when Overpass doesn't answer)`],
+    ['wider', '3 km', 'Places to eat and drink and things to see about 3 km around, the same way, when fewer than 3 places are close'],
   ]);
 
   // The full search, with what was typed.
@@ -1668,13 +1697,13 @@ function renderCheckIn() {
     const run = ++loads;
     const current = () => run === loads && $('#checkinList');
     showStatus(fresh ? 'Finding where you are…' : 'Finding places around you…');
-    for (const id of ['journal', 'around', 'nearby', 'wider']) steps.set(id, 'pending');
+    for (const id of ['journal', 'around', 'wider']) steps.set(id, 'pending');
     steps.set('loc', 'active');
     const here = await locate({ fresh });
     if (!current()) return; // left the screen, or a newer load
     if (!here) {
       steps.set('loc', 'failed', locate.denied ? 'not allowed' : '');
-      for (const id of ['journal', 'around', 'nearby', 'wider']) steps.set(id, 'skipped');
+      for (const id of ['journal', 'around', 'wider']) steps.set(id, 'skipped');
       status.innerHTML = locate.denied
         ? 'Allow location access to check in at the places around you, or <a href="#/new?checkin=1">search for a place</a>.'
         : 'Your location is not available. <a href="#/new?checkin=1">Search for a place</a> instead.';
@@ -1688,56 +1717,53 @@ function renderCheckIn() {
     offerOfflineSave(!navigator.onLine);
     showStatus(navigator.onLine ? 'Finding places around you…' : 'You are offline: only places in your journal.');
     if (!navigator.onLine) {
-      for (const id of ['around', 'nearby', 'wider']) steps.set(id, 'skipped', 'offline');
+      for (const id of ['around', 'wider']) steps.set(id, 'skipped', 'offline');
       return;
     }
-    steps.set('around', 'active');
-    steps.set('nearby', 'active');
-    // Every business close by (shops, banks, churches…), in one request to
-    // another service, alongside the kinds of places below: added to the
-    // list whenever it arrives, so a slow answer doesn't hold anything up.
-    let searching = true;   // the searches below still running
-    let aroundPending = true;
-    const finalNote = () => (!nearest.length ? 'Nothing found around you. Search for a place instead.'
-      : nearest[0].distance > CHECKIN_RADIUS ? `Nothing within about ${formatDistance(CHECKIN_RADIUS)}; the nearest places:`
-      : aroundPending ? 'Looking for more places around you…' : '');
-    placesAround(here, CHECKIN_RADIUS).then((found) => {
-      around = found;
-      if (current()) steps.set('around', 'done', found.length);
-    }, () => { if (current()) steps.set('around', 'failed'); }).finally(() => {
-      aroundPending = false;
-      if (!current()) return;
-      draw(here, lastDraw?.[1] || []);
-      if (!searching) showStatus(finalNote());
-    });
-    try {
-      // First the small area right around you (so the nearest places aren't
-      // crowded out where there are many); where OpenStreetMap has little
-      // there, about 3 km around (the same search as when adding a place).
-      const counting = (id) => (n, of) => { if (current()) steps.set(id, 'active', `${n}/${of}`); };
-      let nearby = await nearbyPlaces(here, (sofar) => { if (current()) draw(here, sofar); }, { size: 0.006, onStep: counting('nearby') });
-      if (!current()) return;
-      steps.set('nearby', 'done', nearby.length);
-      const close = new Set([...nearby, ...around].filter((p) => distance(here, p) <= CHECKIN_RADIUS).map((p) => p.id)).size;
-      if (close < 3) {
-        showStatus(`${close ? 'Little' : 'Nothing'} on OpenStreetMap within about ${formatDistance(CHECKIN_RADIUS)}; looking a little further…`);
-        steps.set('wider', 'active');
-        const wider = await nearbyPlaces(here, (sofar) => { if (current()) draw(here, [...nearby, ...sofar]); }, { onStep: counting('wider') });
-        if (!current()) return;
-        steps.set('wider', 'done', wider.length);
-        nearby = [...nearby, ...wider.filter((w) => !nearby.some((n) => n.id === w.id))];
-      } else steps.set('wider', 'skipped', 'not needed');
-      draw(here, nearby);
-      searching = false;
-      showStatus(finalNote());
-    } catch {
-      searching = false;
-      if (current()) {
-        if (steps.get('wider') === 'active') steps.set('wider', 'failed');
-        else { steps.set('nearby', 'failed'); steps.set('wider', 'skipped'); }
-        offerOfflineSave();
-        showStatus('Places around you are not available right now; showing the ones in your journal.');
+    // Every named place close by (places to eat and drink, shops, sights…);
+    // where fewer than 3 are that close, the places to eat and drink and
+    // things to see about 3 km around. Each from Overpass and Nominatim at
+    // once (placesNear), listed as they come.
+    let nearby = []; // from Nominatim, and the wider search
+    const add = (more) => { nearby = [...nearby, ...more.filter((f) => !nearby.some((n) => n.id === f.id))]; };
+    let found = false; // anything from OpenStreetMap
+    const ask = async (id, options) => {
+      steps.set(id, 'active');
+      const before = nearby;
+      try {
+        const got = await placesNear(here, {
+          ...options,
+          onSoFar: (sofar) => { if (current()) draw(here, [...before, ...sofar]); },
+          onBackup: (n, of) => { if (current()) steps.set(id, 'active', of ? `backup ${n}/${of}` : 'backup'); },
+        });
+        if (!current()) return null;
+        add(got.nominatim);
+        found = true;
+        steps.set(id, 'done', got.overpass ? got.overpass.length : `${got.nominatim.length} by backup`);
+        return got;
+      } catch {
+        if (current()) steps.set(id, 'failed');
+        return null;
       }
+    };
+    const first = await ask('around', { meters: CHECKIN_RADIUS, size: 0.006 });
+    if (!current()) return;
+    around = first?.overpass || [];
+    draw(here, nearby);
+    const close = nearest.filter((p) => p.distance <= CHECKIN_RADIUS && !p.id.startsWith('journal:')).length;
+    if (close < 3) {
+      showStatus(`${close ? 'Little' : 'Nothing'} on OpenStreetMap within about ${radius}; looking a little further…`);
+      const wider = await ask('wider', { meters: WIDER_RADIUS, only: 'nearby', size: 0.03 });
+      if (!current()) return;
+      if (wider?.overpass) add(wider.overpass);
+      draw(here, nearby);
+    } else steps.set('wider', 'skipped', 'not needed');
+    if (found) {
+      showStatus(!nearest.length ? 'Nothing found around you. Search for a place instead.'
+        : nearest[0].distance > CHECKIN_RADIUS ? `Nothing within about ${radius}; the nearest places:` : '');
+    } else {
+      offerOfflineSave();
+      showStatus('Places around you are not available right now; showing the ones in your journal.');
     }
   };
 
@@ -1883,7 +1909,7 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
   const steps = stepLine($('#placeSteps'), [
     ['loc', 'Location', at ? 'Where you were when you saved the check-in' : 'Where you are, from this device'],
     ['journal', 'Journal', 'The places in your journal (also offline)'],
-    ['nearby', 'Nearby', 'Places to eat and drink and things to see about 3 km around (OpenStreetMap, through Nominatim)'],
+    ['nearby', 'Nearby', 'Places to eat and drink and things to see about 3 km around, from OpenStreetMap: one request to Overpass, and meanwhile through Nominatim (one kind a second; “backup” when Overpass doesn\'t answer)'],
     ['search', 'Search', `Press Search: your text about ${formatDistance(SEARCH_RANGE)} around, then anywhere if nothing is found (OpenStreetMap, through Nominatim)`],
     ['fsq', 'Foursquare', 'Through this app’s server when OpenStreetMap has no place for your text, when typing pauses with nothing matching, or by its button (needs you signed in)'],
   ]);
@@ -2054,9 +2080,17 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
     steps.set('loc', 'done', at ? 'saved' : '');
     steps.set('nearby', 'active');
     try {
-      nearby = withoutDuplicates(await nearbyPlaces(here, (sofar) => { nearby = withoutDuplicates(sofar); nearbyNote = ''; render(); },
-        { onStep: (n, of) => steps.set('nearby', 'active', `${n}/${of}`) }));
-      steps.set('nearby', 'done', nearby.length);
+      // Overpass and Nominatim at once (placesNear); Nominatim's places first,
+      // since they come with the town.
+      const got = await placesNear(here, {
+        meters: WIDER_RADIUS,
+        only: 'nearby',
+        size: 0.03,
+        onSoFar: (sofar) => { nearby = withoutDuplicates(sofar); nearbyNote = ''; render(); },
+        onBackup: (n, of) => steps.set('nearby', 'active', of ? `backup ${n}/${of}` : 'backup'),
+      });
+      nearby = closestFirst(withoutDuplicates([...got.nominatim, ...(got.overpass || [])]));
+      steps.set('nearby', 'done', got.overpass ? nearby.length : `${nearby.length} by backup`);
       nearbyNote = nearby.length ? '' : 'No places found nearby. Search by name instead.';
     } catch {
       steps.set('nearby', 'failed');
@@ -2134,7 +2168,7 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
     }
     onFill();
     showForm();
-    if (!p.street && Number.isFinite(p.lat) && Number.isFinite(p.lon)) fillAddress(p);
+    if ((!p.street || !p.city) && Number.isFinite(p.lat) && Number.isFinite(p.lon)) fillAddress(p);
   };
 
   // Some places (from Foursquare) have a location but no address: look the
@@ -2280,7 +2314,7 @@ async function renderSettings() {
       <h2>Place search and maps</h2>
       <label class="check"><input type="checkbox" id="showSteps"${showSearchSteps.get() ? ' checked' : ''}> Show the search steps</label>
       <p class="muted small">A line at the bottom of the Check in and New place screens: which searches are done (✓), running (●), still to come (○), skipped (–) or failed (✕). On this device only.</p>
-      <p class="muted small">When you add a place, your rough location (if you allow it) goes to OpenStreetMap’s Nominatim service to list places nearby, and so does any text you search for. The map view loads its map images from OpenStreetMap, which shows them the area you look at. Sorting by “Nearest” uses your location on this device only.</p>
+      <p class="muted small">When you add a place or check in, your rough location (if you allow it) goes to OpenStreetMap’s Nominatim and Overpass services to list places nearby, and any text you search for goes to Nominatim. The map view loads its map images from OpenStreetMap, which shows them the area you look at. Sorting by “Nearest” uses your location on this device only.</p>
       <p class="muted small" id="fallbackNote"${sync.state.fallbackSearch ? '' : ' hidden'}>When OpenStreetMap has nothing for what you typed, the search text and your rough location (to about 100 m) go through this app’s server to Foursquare, which searches its own list of places.</p>
     </section>
     <section class="block">

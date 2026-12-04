@@ -84,10 +84,13 @@ const NEARBY = [...FOOD, 'craft=brewery', 'tourism=museum', 'tourism=attraction'
 const nearbyCache = new Map(); // "lat,lon/size" → { time, places }, for 10 minutes
 
 // Named places of those kinds within about 3 km of `near` (or `size` degrees
-// either way: 0.005 is about 500 m), closest first.
+// either way: 0.005 is about 500 m), closest first. Slow (ten requests, a
+// second apart): the app runs it alongside Overpass (placesAround), which
+// can answer in one request, and stops it with `signal` when Overpass does;
+// it then resolves to the places found so far.
 // `onUpdate` gets the list so far after each kind of place; `onStep` gets
 // (kinds asked, kinds in all) after each, whether it answered or not.
-export async function nearbyPlaces(near, onUpdate = () => {}, { size = 0.03, onStep = () => {} } = {}) {
+export async function nearbyPlaces(near, onUpdate = () => {}, { size = 0.03, onStep = () => {}, signal = null } = {}) {
   const key = `${near.lat.toFixed(3)},${near.lon.toFixed(3)}/${size}`;
   const cached = nearbyCache.get(key);
   if (cached && Date.now() - cached.time < 10 * 60_000) return cached.places;
@@ -97,6 +100,7 @@ export async function nearbyPlaces(near, onUpdate = () => {}, { size = 0.03, onS
   let places = [];
   let failures = 0;
   for (const [i, tag] of NEARBY.entries()) {
+    if (signal?.aborted) return places;
     if (i) onStep(i, NEARBY.length);
     try {
       const hits = await nominatim(new URLSearchParams({ q: `[${tag}]`, viewbox, bounded: '1', limit: '40' }));
@@ -108,6 +112,7 @@ export async function nearbyPlaces(near, onUpdate = () => {}, { size = 0.03, onS
     places = [...byId.values()].sort((a, b) => a.distance - b.distance);
     onUpdate(places);
   }
+  if (signal?.aborted) return places;
   if (failures === NEARBY.length) throw new Error('Nearby search failed');
   if (!failures) {
     if (nearbyCache.size >= 6) nearbyCache.delete(nearbyCache.keys().next().value);
@@ -119,9 +124,11 @@ export async function nearbyPlaces(near, onUpdate = () => {}, { size = 0.03, onS
 // Every named business and place to visit within `meters` of `near` (shops,
 // banks, churches, offices, doctors, parks…, and places to eat and drink),
 // in one request to OpenStreetMap's Overpass API: Nominatim can only look up
-// one kind of place at a time, a second apart. Closest first; the same
-// shape and ids as Nominatim's results, without the town (addressAt can
-// find it). Usage policy: https://dev.overpass-api.de/overpass-doc/en/preface/commons.html
+// one kind of place at a time, a second apart. With `only: 'nearby'`, only
+// the kinds nearbyPlaces looks for (food and drink, things to see), for a
+// wider area. Closest first; the same shape and ids as Nominatim's results,
+// without the town (addressAt can find it).
+// Usage policy: https://dev.overpass-api.de/overpass-doc/en/preface/commons.html
 const OVERPASS = 'https://overpass-api.de/api/interpreter';
 const BUSINESS_KEYS = ['amenity', 'shop', 'tourism', 'leisure', 'craft', 'office', 'healthcare', 'historic', 'club'];
 // Named things that aren't places one goes to.
@@ -134,23 +141,35 @@ const NOT_PLACES = {
   tourism: new Set(['information', 'artwork', 'picnic_site']),
   historic: new Set(['memorial', 'wayside_cross', 'boundary_stone', 'milestone']),
 };
-const aroundCache = new Map(); // "lat,lon/meters" → { time, places }, for 10 minutes
+const aroundCache = new Map(); // "lat,lon/meters/only" → { time, places }, for 10 minutes
+// NEARBY as Overpass filters: [key, 'value|value…'].
+const NEARBY_FILTERS = Object.entries(NEARBY.reduce((byKey, tag) => {
+  const [k, v] = tag.split('=');
+  (byKey[k] ||= []).push(v);
+  return byKey;
+}, {})).map(([k, values]) => [k, values.join('|')]);
+const OVERPASS_WAIT = 10_000; // ms: after that, give up (Nominatim's search goes on)
 
-export async function placesAround(near, meters = 600) {
-  const key = `${near.lat.toFixed(3)},${near.lon.toFixed(3)}/${meters}`;
+export async function placesAround(near, meters = 600, { only = '' } = {}) {
+  const key = `${near.lat.toFixed(3)},${near.lon.toFixed(3)}/${meters}/${only}`;
   const cached = aroundCache.get(key);
   if (cached && Date.now() - cached.time < 10 * 60_000) return cached.places;
   const around = `around:${Math.round(meters)},${near.lat.toFixed(6)},${near.lon.toFixed(6)}`;
-  const query = `[out:json][timeout:25];(${BUSINESS_KEYS.map((k) => `nwr(${around})[name][${k}];`).join('')});out center tags 300;`;
+  const filters = only === 'nearby'
+    ? NEARBY_FILTERS.map(([k, values]) => `nwr(${around})[name][${k}~"^(${values})$"];`)
+    : BUSINESS_KEYS.map((k) => `nwr(${around})[name][${k}];`);
+  const query = `[out:json][timeout:25];(${filters.join('')});out center tags 600;`;
   const ask = () => fetch(OVERPASS, {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ data: query }),
+    signal: AbortSignal.timeout(OVERPASS_WAIT),
   });
-  // A busy server answers 429, 502 or 504 now and then: once more, a little later.
-  let res = await ask().catch(() => null);
-  if (!res || [429, 502, 503, 504].includes(res.status)) {
-    await new Promise((r) => setTimeout(r, 3000));
+  // A busy server answers 429, 502 or 504 now and then: once more, a little
+  // later. No answer at all (offline, or too slow) is not worth a second wait.
+  let res = await ask();
+  if ([429, 502, 503, 504].includes(res.status)) {
+    await new Promise((r) => setTimeout(r, 2000));
     res = await ask();
   }
   if (!res.ok) throw new Error(`Overpass failed (${res.status})`);
