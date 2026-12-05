@@ -834,3 +834,46 @@ body.with-tabs main { padding-bottom: calc(84px + env(safe-area-inset-bottom)); 
 .merge-option:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
 .merge-option input { width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--accent); flex: none; }
 .merge-option span { display: grid; gap: 1px; }
+
+/* --- Settings: one collapsible section per thing, closed to its name and a
+   status line; the explanations behind a "?" that opens a pop-over. --- */
+.settings { display: grid; gap: 10px; margin-top: 14px; }
+.setting { position: relative; border: 1px solid var(--line); border-radius: 14px; background: var(--bg); }
+.setting > summary {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 1px 12px;
+  min-height: 44px; padding: 10px 14px; cursor: pointer; list-style: none; border-radius: 14px;
+}
+.setting > summary::-webkit-details-marker { display: none; }
+/* The chevron: down when closed, up when open. */
+.setting > summary::after {
+  content: ''; grid-column: 2; grid-row: 1 / span 2; width: 8px; height: 8px; margin: 0 4px 4px;
+  border-right: 2px solid var(--muted); border-bottom: 2px solid var(--muted); transform: rotate(45deg);
+  transition: transform 0.15s ease;
+}
+.setting[open] > summary::after { transform: rotate(-135deg); margin: 4px 4px 0; }
+.setting.has-help[open] > summary { column-gap: 48px; }
+.set-title { font-weight: 600; }
+.set-status { grid-column: 1; min-width: 0; color: var(--muted); font-size: 0.875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setting-body { display: grid; gap: 10px; padding: 0 14px 14px; }
+.setting-body p { margin: 0; }
+.setting-body .feed-url { margin: 0; }
+/* The "?": in the section's top row, left of the chevron, while it is open. */
+.help-btn {
+  position: absolute; top: 15px; right: 38px; width: 28px; height: 28px; padding: 0;
+  border: 1.5px solid var(--muted); border-radius: 50%; background: none; color: var(--muted);
+  font-size: 0.9rem; font-weight: 700; line-height: 1; cursor: pointer;
+}
+.help-btn:hover { color: var(--text); border-color: var(--text); }
+.help-pop {
+  width: min(calc(100vw - 32px), 440px); max-height: 80dvh; overflow-y: auto; margin: auto;
+  padding: 18px 18px 14px; border: 1px solid var(--line); border-radius: 16px;
+  background: var(--bg); color: var(--text); box-shadow: 0 12px 40px rgb(0 0 0 / 0.25);
+}
+.help-pop::backdrop { background: rgb(0 0 0 / 0.35); }
+.help-pop h2 { margin: 0 0 10px; font-size: 1.05rem; }
+.help-pop p { margin: 0 0 10px; font-size: 0.95rem; line-height: 1.45; }
+.help-pop .help-done { width: 100%; margin-top: 4px; }
+/* Without pop-overs (older browsers) the help shows in place when asked for. */
+.help-pop { display: none; }
+.help-pop:popover-open { display: block; }
+.help-pop.shown { display: block; position: static; width: auto; box-shadow: none; }

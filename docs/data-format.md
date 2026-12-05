@@ -79,7 +79,7 @@ and `updated` in UTC (`2026-10-12T23:30:05.123Z`); the app reads those as
 the same moment in local time and writes them in the new form when the
 place is next saved.
 
-**Settings → Export ZIP** gives you the files from a device; edit them with
+**Settings → Backup and files → Export ZIP** gives you the files from a device; edit them with
 any editor (Obsidian works well) and **Import ZIP** them again. Files with the
 same path are replaced, everything else is kept (and then synced).
 

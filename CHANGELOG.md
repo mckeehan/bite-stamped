@@ -20,6 +20,21 @@ The commit of each release is tagged in git with its version, `vX.Y.Z`
 without a commit of their own (1.1.0, 1.1.1, 2.0.1, 2.2.0, 2.3.0, 2.4.0,
 2.12.1), have no tag.
 
+## [2.31.0] - 2026-12-05
+
+### Changed
+
+- Settings is a list of sections that open and close, each showing only its
+  name and where it stands while closed: "Your data" with the number of
+  places and the space used, "Sync" with the account and the last sync,
+  "Calendar" with its link, the appearance and the calendar order chosen,
+  and so on. Tap one to see its details and buttons (Find duplicate places,
+  Sync now, the calendar link's options…). Sections stay open or closed
+  while the app runs, also while sync updates its status.
+- The explanations are behind a "?" in each open section, in a pop-over
+  that Done (or a tap beside it) closes. Browsers without pop-overs (before
+  Safari 17) show them in place instead.
+
 ## [2.30.2] - 2026-12-04
 
 ### Changed

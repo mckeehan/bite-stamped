@@ -2263,66 +2263,83 @@ function releaseLine() {
 const appearance = self.BITE_STAMPED_APPEARANCE || { get: () => 'auto', set() {} };
 const APPEARANCES = [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Follow device']];
 
+// Settings: one collapsible section per thing, closed to its name and a
+// status line; the explanations sit behind each section's "?" (a pop-over).
+// Which sections are open is kept while the app runs.
+const openSettings = new Set();
+const settingSummary = (title, status, busy = false) => `<summary><span class="set-title">${esc(title)}</span><span class="set-status${busy ? ' sync-line busy' : ''}">${esc(status)}</span></summary>`;
+const helpPop = (key, title, html) => `
+  <button type="button" class="help-btn" popovertarget="help-${key}" aria-label="About ${esc(title)}">?</button>
+  <div class="help-pop" id="help-${key}" popover role="dialog" aria-label="${esc(title)}">
+    <h2>${esc(title)}</h2>${html}
+    <button type="button" class="btn help-done" popovertarget="help-${key}" popovertargetaction="hide">Done</button>
+  </div>`;
+// The inside of a section: its help (if any), then its body.
+const settingInside = (key, title, status, body, help = '', busy = false) =>
+  `${settingSummary(title, status, busy)}<div class="setting-body">${help ? helpPop(key, title, help) : ''}${body}</div>`;
+const settingSection = (key, title, status, body, help = '') =>
+  `<details class="setting${help ? ' has-help' : ''}" data-setting="${key}"${openSettings.has(key) ? ' open' : ''}>${settingInside(key, title, status, body, help)}</details>`;
+const setStatus = (key, text) => { const s = $(`[data-setting="${key}"] .set-status`); if (s) s.textContent = text; };
+const labelOf = (choices, value) => choices.find(([v]) => v === value)?.[1] || '';
+const searchStatus = () => `${sync.state.fallbackSearch ? 'OpenStreetMap, Foursquare' : 'OpenStreetMap'} · steps ${showSearchSteps.get() ? 'shown' : 'hidden'}`;
+// Browsers without pop-overs (before Safari 17): the help shows in place instead.
+document.addEventListener('click', (e) => {
+  const b = e.target.closest?.('.help-btn, .help-done');
+  if (!b || 'popover' in HTMLElement.prototype) return;
+  document.getElementById(b.getAttribute('popovertarget'))?.classList.toggle('shown');
+});
+
 async function renderSettings() {
   setTitle('Settings');
   const all = repo.all();
   const visits = all.reduce((n, r) => n + r.visits.length, 0);
   const photos = all.reduce((n, r) => n + r.photos.length + r.dishes.filter((m) => m.image).length, 0);
   const est = await repo.storageEstimate();
+  const count = (n, one) => `${n.toLocaleString()} ${one}${n === 1 ? '' : 's'}`;
 
   main.innerHTML = `
     <header class="bar">
       <span class="icon-btn"></span><h1 class="center">Settings</h1><span class="icon-btn"></span>
     </header>
-    <section class="block">
-      <h2>Your data</h2>
-      <p>${all.length} places, ${visits} visits, ${photos} images · ${formatBytes(est.usage)} used on this device.</p>
-      <p class="muted small">${est.persisted
-        ? 'Storage is marked as persistent, so the browser will not clear it to free space.'
-        : 'The browser may clear this data if the device runs low on space. Add the app to your Home Screen and export a backup now and then.'}</p>
+    <div class="settings">
+    ${settingSection('data', 'Your data', `${count(all.length, 'place')} · ${formatBytes(est.usage)}`, `
+      <p>${count(all.length, 'place')}, ${count(visits, 'visit')}, ${count(photos, 'image')} · ${formatBytes(est.usage)} used on this device.</p>
+      ${est.persisted ? '' : '<p class="muted small">The browser may clear this data if the device runs low on space. Add the app to your Home Screen and export a backup now and then.</p>'}
       <div class="stack">
         ${est.persisted ? '' : '<button class="btn" id="persist">Ask to keep data permanently</button>'}
         <a class="btn" href="#/duplicates">Find duplicate places</a>
-      </div>
-    </section>
-    <section class="block">
-      <h2>Appearance</h2>
+      </div>`, `
+      <p>${est.persisted
+        ? 'Storage is marked as persistent, so the browser will not clear it to free space.'
+        : 'Storage is not marked as persistent: the browser may clear it if the device runs low on space. Installing the app (Add to Home Screen) usually lets it be kept.'}</p>
+      <p><strong>Find duplicate places</strong> lists places that look like the same one twice, to merge them or mark them as different.</p>`)}
+    ${settingSection('appearance', 'Appearance', labelOf(APPEARANCES, appearance.get()), `
       <div class="segmented" role="group" aria-label="Appearance">${APPEARANCES.map(([mode, label]) => `
         <button type="button" data-appearance="${mode}" aria-pressed="${appearance.get() === mode}">${label}</button>`).join('')}
-      </div>
-      <p class="muted small">On this device only.</p>
-    </section>
-    <section class="block">
-      <h2>Timeline calendar</h2>
-      <p class="muted small">The order of the visits listed under the month for the day you pick.</p>
+      </div>`, '<p>Light, dark, or as the device is set. On this device only.</p>')}
+    ${settingSection('dayOrder', 'Timeline calendar', `A day’s visits: ${labelOf(DAY_ORDERS, dayOrder.get()).toLowerCase()}`, `
       <div class="segmented" role="group" aria-label="Order of a day’s visits">${DAY_ORDERS.map(([order, label]) => `
         <button type="button" data-day-order="${order}" aria-pressed="${dayOrder.get() === order}">${label}</button>`).join('')}
-      </div>
-      <p class="muted small">On this device only.</p>
-    </section>
-    <section class="block" id="syncSection"></section>
-    <section class="block" id="calendarSection" hidden></section>
-    <section class="block">
-      <h2>Backup and files</h2>
-      <p class="muted small">Export saves everything as a ZIP: one Markdown file with a YAML header per place, plus the images. Edit the files anywhere and import them again; files with the same name are replaced.</p>
+      </div>`, '<p>The order of the visits listed under the month for the day you pick in the Timeline’s calendar. On this device only.</p>')}
+    <details class="setting has-help" data-setting="sync" id="syncSection"${openSettings.has('sync') ? ' open' : ''}></details>
+    <details class="setting has-help" data-setting="calendar" id="calendarSection"${openSettings.has('calendar') ? ' open' : ''} hidden></details>
+    ${settingSection('backup', 'Backup and files', 'Markdown and images, as a ZIP', `
       <div class="stack">
         <button class="btn" id="export">Export ZIP</button>
         <label class="btn file-btn">Import ZIP<input type="file" id="import" accept=".zip,application/zip"></label>
-      </div>
-    </section>
-    <section class="block">
-      <h2>Place search and maps</h2>
-      <label class="check"><input type="checkbox" id="showSteps"${showSearchSteps.get() ? ' checked' : ''}> Show the search steps</label>
-      <p class="muted small">A line at the bottom of the Check in and New place screens: which searches are done (✓), running (●), still to come (○), skipped (–) or failed (✕). On this device only.</p>
-      <p class="muted small">When you add a place or check in, your rough location (if you allow it) goes to OpenStreetMap’s Nominatim and Overpass services to list places nearby, and any text you search for goes to Nominatim. The map view loads its map images from OpenStreetMap, which shows them the area you look at. Sorting by “Nearest” uses your location on this device only.</p>
-      <p class="muted small" id="fallbackNote"${sync.state.fallbackSearch ? '' : ' hidden'}>When OpenStreetMap has nothing for what you typed, the search text and your rough location (to about 100 m) go through this app’s server to Foursquare, which searches its own list of places.</p>
-    </section>
-    <section class="block">
-      <h2>Start over</h2>
-      <p class="muted small">Removes all places and photos from this device only. When you are signed in, they download again from the server; nothing is deleted there.</p>
-      <button class="text-btn danger" id="wipe">Remove all data from this device</button>
-    </section>
+      </div>`, '<p>Export saves everything as a ZIP: one Markdown file with a YAML header per place, plus the images. Edit the files anywhere (Obsidian works well) and import them again; files with the same name are replaced, everything else is kept.</p>')}
+    ${settingSection('search', 'Place search and maps', searchStatus(), `
+      <label class="check"><input type="checkbox" id="showSteps"${showSearchSteps.get() ? ' checked' : ''}> Show the search steps</label>`, `
+      <p><strong>Search steps:</strong> a line at the bottom of the Check in and New place screens: which searches are done (✓), running (●), still to come (○), skipped (–) or failed (✕). On this device only.</p>
+      <p>When you add a place or check in, your rough location (if you allow it) goes to OpenStreetMap’s Nominatim and Overpass services to list places nearby, and any text you search for goes to Nominatim. The map view loads its map images from OpenStreetMap, which shows them the area you look at. Sorting by “Nearest” uses your location on this device only.</p>
+      <p id="fallbackNote"${sync.state.fallbackSearch ? '' : ' hidden'}>When OpenStreetMap has nothing for what you typed, the search text and your rough location (to about 100 m) go through this app’s server to Foursquare, which searches its own list of places.</p>`)}
+    ${settingSection('wipe', 'Start over', 'Remove the data on this device', `
+      <button class="text-btn danger" id="wipe">Remove all data from this device</button>`, '<p>Removes all places and photos from this device only. When you are signed in, they download again from the server; nothing is deleted there. Changes not yet synced are lost.</p>')}
+    </div>
     <p class="muted small app-version">${esc(releaseLine())}</p>`;
+  for (const d of $$('details.setting')) {
+    d.addEventListener('toggle', () => { if (d.open) openSettings.add(d.dataset.setting); else openSettings.delete(d.dataset.setting); });
+  }
 
   renderSyncSection();
   renderCalendarSection();
@@ -2330,11 +2347,13 @@ async function renderSettings() {
   for (const b of $$('[data-appearance]')) b.addEventListener('click', () => {
     appearance.set(b.dataset.appearance);
     for (const o of $$('[data-appearance]')) o.setAttribute('aria-pressed', String(o === b));
+    setStatus('appearance', labelOf(APPEARANCES, b.dataset.appearance));
   });
-  $('#showSteps').addEventListener('change', (e) => showSearchSteps.set(e.target.checked));
+  $('#showSteps').addEventListener('change', (e) => { showSearchSteps.set(e.target.checked); setStatus('search', searchStatus()); });
   for (const b of $$('[data-day-order]')) b.addEventListener('click', () => {
     dayOrder.set(b.dataset.dayOrder);
     for (const o of $$('[data-day-order]')) o.setAttribute('aria-pressed', String(o === b));
+    setStatus('dayOrder', `A day’s visits: ${labelOf(DAY_ORDERS, b.dataset.dayOrder).toLowerCase()}`);
   });
   $('#persist')?.addEventListener('click', async () => {
     const ok = await repo.requestPersistence();
@@ -2391,7 +2410,7 @@ const sync = createSync({
     if ($('#syncSection') && (!$('#signIn') || sync.state.email)) renderSyncSection();
     if ($('#calendarSection') && $('#calendarSection').dataset.email !== (sync.state.email || '')) renderCalendarSection();
     // The server says whether it offers the fallback search after Settings is drawn.
-    if ($('#fallbackNote')) $('#fallbackNote').hidden = !sync.state.fallbackSearch;
+    if ($('#fallbackNote')) { $('#fallbackNote').hidden = !sync.state.fallbackSearch; setStatus('search', searchStatus()); }
   },
 });
 
@@ -2414,13 +2433,15 @@ async function renderCalendarSection(link) {
   section.dataset.email = email;
   section.hidden = !email;
   if (!email) return;
-  const intro = '<h2>Calendar</h2><p class="muted small">Your visits as a calendar to subscribe to in Apple Calendar, Google Calendar or Outlook. It updates on its own; calendar apps check for changes every few hours.</p>';
+  const help = `<p>Your visits as a calendar to subscribe to in Apple Calendar, Google Calendar or Outlook. It updates on its own; calendar apps check for changes every few hours.</p>
+    <p>Anyone with the link can see your visits without signing in. If it gets out, make a new link: the old one then stops working, and so do calendars subscribed to it. Turning it off stops it altogether.</p>`;
+  const draw = (status, body) => { section.innerHTML = settingInside('calendar', 'Calendar', status, body, help); };
   if (link === undefined) {
-    section.innerHTML = `${intro}<p class="muted small">Loading…</p>`;
+    draw('Loading…', '<p class="muted small">Loading…</p>');
     try {
       link = (await sync.calendar()).url;
     } catch {
-      if (section.dataset.email === email) section.innerHTML = `${intro}<p class="muted small">The calendar link needs a connection to the server.</p>`;
+      if (section.dataset.email === email) draw('Needs a connection', '<p class="muted small">The calendar link needs a connection to the server.</p>');
       return;
     }
     if (section.dataset.email !== email || !section.isConnected) return;
@@ -2434,23 +2455,22 @@ async function renderCalendarSection(link) {
     }
   };
   if (!link) {
-    section.innerHTML = `${intro}<button class="btn" id="makeFeed">Create calendar link</button>`;
+    draw('Off', '<div class="stack"><button class="btn" id="makeFeed">Create calendar link</button></div>');
     $('#makeFeed', section).addEventListener('click', () => change('POST'));
     return;
   }
   const webcal = link.replace(/^https?:/, 'webcal:');
-  section.innerHTML = `${intro}
+  draw(link, `
     <input type="text" class="feed-url" id="feedURL" readonly value="${esc(link)}" aria-label="Calendar link">
     <div class="stack">
       <a class="btn" href="${esc(webcal)}">Add to Calendar</a>
       <a class="btn" href="https://calendar.google.com/calendar/render?cid=${esc(encodeURIComponent(webcal))}" target="_blank" rel="noopener">Add to Google Calendar</a>
       <button class="btn" id="copyFeed">Copy link</button>
     </div>
-    <p class="muted small">Anyone with this link can see your visits without signing in. If it gets out, make a new link; the old one then stops working.</p>
     <div class="row">
       <button class="text-btn" id="newFeed">Make a new link</button>
       <button class="text-btn danger" id="stopFeed">Turn off</button>
-    </div>`;
+    </div>`);
   $('#feedURL', section).addEventListener('focus', (e) => e.target.select());
   $('#copyFeed', section).addEventListener('click', async () => {
     try {
@@ -2482,18 +2502,21 @@ function renderSyncSection() {
       : status === 'offline' ? `Offline. ${pending ? `${pending} change${pending === 1 ? '' : 's'} will sync when you are back online.` : 'Changes sync when you are back online.'}`
       : status === 'error' ? `Last sync failed: ${error}`
       : pending ? `${pending} change${pending === 1 ? '' : 's'} waiting.` : `Up to date. Last synced ${timeAgo(lastSync)}.`;
-    section.innerHTML = `
-      <h2>Sync</h2>
+    // Closed: the account and, in short, where sync stands.
+    const brief = syncing ? syncing.replace(/\.$/, '')
+      : status === 'offline' ? (pending ? `Offline · ${pending} waiting` : 'Offline')
+      : status === 'error' ? 'Last sync failed'
+      : pending ? `${pending} change${pending === 1 ? '' : 's'} waiting` : `Last synced ${timeAgo(lastSync)}`;
+    section.innerHTML = settingInside('sync', 'Sync', `${email} · ${brief}`, `
       <p>Signed in as <strong>${esc(email)}</strong></p>
       <p class="small sync-line${status === 'syncing' ? ' busy' : ' muted'}" role="status">${esc(line)}</p>
       ${status === 'syncing' && phase === 'download' && progress?.total
         ? `<progress class="sync-progress" max="${progress.total}" value="${progress.done}" aria-label="Sync progress"></progress>` : ''}
       ${status === 'syncing' && first ? '<p class="muted small">The first sync brings your whole journal to this device; with many places and photos it takes a moment. You can use the app meanwhile.</p>' : ''}
-      <p class="muted small">Everything you change here is saved on this device first and synced to your other devices and the server backup whenever there is a connection.</p>
       <div class="row">
         <button class="btn" id="syncNow"${status === 'syncing' ? ' disabled' : ''}>Sync now</button>
         <button class="text-btn" id="signOut">Sign out</button>
-      </div>`;
+      </div>`, '<p>Everything you change here is saved on this device first and synced to your other devices and the server backup whenever there is a connection: after each change, when the app opens and every few minutes. <strong>Sync now</strong> runs one straight away.</p>', status === 'syncing');
     $('#syncNow', section).addEventListener('click', () => sync.sync());
     $('#signOut', section).addEventListener('click', async () => {
       if (pending && !confirm(`${pending} change${pending === 1 ? ' has' : 's have'} not synced yet. They stay on this device and sync after you sign in again. Sign out?`)) return;
@@ -2502,9 +2525,7 @@ function renderSyncSection() {
     return;
   }
 
-  section.innerHTML = `
-    <h2>Sync</h2>
-    <p class="muted small">Sign in to keep your journal in sync across devices and backed up on the server. The app keeps working offline either way.</p>
+  section.innerHTML = settingInside('sync', 'Sync', 'Not signed in', `
     <form id="signIn" class="sign-in" data-step="email">
       <label>Email <input type="email" name="email" autocomplete="email" inputmode="email" required></label>
       <label class="code" hidden>Code from the email <input name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9 ]{6,7}" maxlength="7"></label>
@@ -2513,7 +2534,7 @@ function renderSyncSection() {
         <button class="btn" type="submit">Send code</button>
         <button class="text-btn" type="button" id="restart" hidden>Use another address</button>
       </div>
-    </form>`;
+    </form>`, '<p>Sign in to keep your journal in sync across devices and backed up on the server. A code comes by email; there is no password. The app keeps working offline either way.</p>');
   const form = $('#signIn', section);
   const step = (name) => {
     form.dataset.step = name;

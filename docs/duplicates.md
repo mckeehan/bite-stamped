@@ -3,7 +3,7 @@
 The same place can end up in the journal twice: imported from Foursquare
 under one name and added again under another ("United States Postal Service"
 and "Kodak Post Office"), or found once by OpenStreetMap and once by
-Foursquare. **Settings → Find duplicate places** lists the pairs that look
+Foursquare. **Settings → Your data → Find duplicate places** lists the pairs that look
 like the same place, to merge or to leave apart. The code is in
 [`app/js/duplicates.js`](../app/js/duplicates.js); the merge itself in
 `merge()` in [`app/js/repo.js`](../app/js/repo.js).

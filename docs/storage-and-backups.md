@@ -79,7 +79,7 @@ to another machine or drive as well; nothing does this automatically:
 database and `versions/` already contains everything in it.
 
 Each device also keeps its own full copy of the journal, and
-**Settings → Export ZIP** saves one as Markdown files at any time.
+**Settings → Backup and files → Export ZIP** saves one as Markdown files at any time.
 
 ## Size
 
@@ -142,7 +142,7 @@ The app has no screen for this yet. By hand:
    ```
 
    Or put it in a ZIP under its journal path and import that ZIP
-   in the app (**Settings → Import ZIP**). Files with the same path are
+   in the app (**Settings → Backup and files → Import ZIP**). Files with the same path are
    replaced and everything else is kept; the device then syncs the restored
    version to the server as a new revision.
 
