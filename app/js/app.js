@@ -1,6 +1,6 @@
 import * as repo from './repo.js';
 import {
-  newRestaurant, notePreview, isFoodPlace, placeSymbol, placeGroup, PLACE_GROUPS, PLACE_TYPES, foursquareURL, sortVisits, lastVisit, displayRating, coverImage, matches, placeLine, directionLinks, today, now, findInJournal, eachPlaceOnce, distance, parseLatLon,
+  newRestaurant, notePreview, isFoodPlace, placeSymbol, placeGroup, PLACE_GROUPS, PLACE_TYPES, foursquareURL, sortVisits, lastVisit, displayRating, coverImage, matches, placeLine, directionLinks, today, now, findInJournal, eachPlaceOnce, nameKey, distance, parseLatLon,
 } from './model.js';
 import { renderMarkdown } from './md.js';
 import { searchPlaces, locate, nearbyPlaces, placesAround, formatDistance, fallbackSearch, addressAt, locationOf } from './places.js';
@@ -1879,6 +1879,12 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
   };
   const fold = (s) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
 
+  // The places to list: with the journal entry each stands for, and once
+  // each, also when OpenStreetMap has the shop, the fuel station and the
+  // building (model.js). One of another name than the entry's stays apart: it
+  // may be the place to add.
+  const listed = (places) => eachPlaceOnce(places.map((p) => ({ ...p, mine: p.mine || findInJournal(p, journal) })), { byName: true });
+
   // Restaurants in the journal (visited or to try) are offered too (also
   // offline), unless a nearby place already stands for them. Before anything
   // is typed: with a location, those within about 5 miles, by distance;
@@ -1956,8 +1962,9 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
   // they match what was typed.
   const nearbyMatching = (q) => {
     const fq = fold(q);
-    if (!q) return candidates().filter((p) => !p.far && !(anywhere() && p.mine));
-    return candidates().filter((p) => fold(`${p.name} ${p.cuisine} ${p.kind}`).includes(fq));
+    const fits = !q ? (p) => !p.far && !(anywhere() && p.mine)
+      : (p) => fold(`${p.name} ${p.cuisine} ${p.kind}`).includes(fq);
+    return eachPlaceOnce(candidates().filter(fits), { byName: true });
   };
 
   // Fallback search (Foursquare, through our server; only when the server has a
@@ -1985,7 +1992,7 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
       const before = extend ? (found ?? nearbyMatching(q)) : [];
       // Restaurants from Foursquare go above results that are only streets or towns.
       const first = !before.some((p) => p.venue || p.mine);
-      found = withoutDuplicates(first ? [...results, ...before] : [...before, ...results]);
+      found = listed(withoutDuplicates(first ? [...results, ...before] : [...before, ...results]));
       if (!extend) found = closestFirst(found);
       foundFor = q;
       foursquareFor = q;
@@ -2018,10 +2025,13 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
     const q = input.value.trim();
     if (found && foundFor !== q) found = null;
     const matching = nearbyMatching(q);
-    shown = (found ? found : matching.slice(0, 60)).map((p) => ({ ...p, mine: p.mine || findInJournal(p, journal) }));
+    shown = found || matching.slice(0, 60);
+    // Your journal's address for a place in it.
+    const mineAt = (p) => (p.mine?.address && nameKey(p.name) === nameKey(p.mine.name)
+      ? [p.mine.address, p.mine.city, p.mine.state].filter(Boolean).join(', ') : '');
     list.innerHTML = shown.map((p, i) => `
       <li${p.mine ? ' class="in-journal"' : ''}><button type="button" data-place="${i}">
-        <span class="place-text"><strong>${esc(p.name)}</strong><small>${esc(p.address || p.display || p.kind)}</small>${
+        <span class="place-text"><strong>${esc(p.name)}</strong><small>${esc(mineAt(p) || p.address || p.display || p.kind)}</small>${
           p.mine ? `<span class="journal-note">✓ ${esc(journalNote(p.mine))}</span>` : ''}</span>
         <span class="place-dist muted">${p.distance === undefined ? '' : esc(formatDistance(p.distance))}</span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>
@@ -2116,7 +2126,7 @@ function setUpPlacePicker(form, onFill = () => {}, query = '', { at = null, visi
       steps.set('search', 'done', results.length);
       // The journal's matches and the results together, closest first (a
       // place you've been 13 miles away doesn't go above the one you're at).
-      const both = closestFirst(withoutDuplicates([...nearbyMatching(q), ...results]));
+      const both = listed(closestFirst(withoutDuplicates([...nearbyMatching(q), ...results])));
       if (!both.length && fallbackReady(q)) return runFallback(q);
       found = both;
       foundFor = q;

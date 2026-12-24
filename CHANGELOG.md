@@ -20,6 +20,16 @@ The commit of each release is tagged in git with its version, `vX.Y.Z`
 without a commit of their own (1.1.0, 1.1.1, 2.0.1, 2.2.0, 2.3.0, 2.4.0,
 2.12.1), have no tag.
 
+## [2.31.2] - 2026-12-24
+
+### Fixed
+
+- The New place screen, too, lists a place once when OpenStreetMap has it
+  several times: among the places nearby, as you type, and in the results of
+  Search and Foursquare. One with another name than the place in your
+  journal ("Walmart Pharmacy" next to "Walmart") stays in the list there, so
+  you can add it.
+
 ## [2.31.1] - 2026-12-24
 
 ### Fixed

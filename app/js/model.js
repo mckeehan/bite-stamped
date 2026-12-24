@@ -515,20 +515,37 @@ export function findInJournal(place, restaurants) {
   return best;
 }
 
-// Each place once, from a list with `distance`s, closest first: OpenStreetMap
-// can have the shop, the fuel station and the building as places of their own.
-// Those standing for the same journal entry (`mine`) are one; so are those of
-// the same name within 100 m, unless their street addresses differ. The one
-// with a street address stays, with the distance of the closest.
+// Each place once: OpenStreetMap can have the shop, the fuel station and the
+// building as places of their own. Those standing for the same journal entry
+// (`mine`) are one; so are those of the same name within 100 m, unless their
+// street addresses differ. The first stays, or a later one if only that has a
+// street address (but no street or town instead of a venue), with the shortest
+// `distance`. `byName`: also keep apart those with another name than the rest
+// for the journal entry (a "Walmart Pharmacy" to add next to "Walmart").
 const SAME_SPOT = 100; // meters
-export function eachPlaceOnce(places) {
+export function eachPlaceOnce(places, { byName = false } = {}) {
   const kept = [];
+  const groups = new Map(); // journal entry (and name), or name: where in `kept`
+  const entries = new Map();
   for (const p of places) {
-    const i = kept.findIndex((k) => (p.mine || k.mine ? p.mine === k.mine
-      : nameKey(p.name) && nameKey(p.name) === nameKey(k.name) && distance(p, k) <= SAME_SPOT
-        && (!p.street || !k.street || streetKey(p.street) === streetKey(k.street))));
-    if (i < 0) kept.push(p);
-    else if (!kept[i].street && p.street) kept[i] = { ...p, distance: kept[i].distance };
+    const name = nameKey(p.name);
+    let key = name || p;
+    if (p.mine) {
+      if (!entries.has(p.mine)) entries.set(p.mine, entries.size);
+      key = `#${entries.get(p.mine)} ${byName ? name : ''}`;
+    }
+    const group = groups.get(key) || [];
+    const i = group.find((k) => p.mine || (distance(p, kept[k]) <= SAME_SPOT
+      && (!p.street || !kept[k].street || streetKey(p.street) === streetKey(kept[k].street))));
+    if (i === undefined) {
+      groups.set(key, [...group, kept.length]);
+      kept.push(p);
+      continue;
+    }
+    const k = kept[i];
+    const better = !k.street && p.street && !(k.venue && !p.venue) ? p : k;
+    const nearest = Math.min(p.distance ?? Infinity, k.distance ?? Infinity);
+    kept[i] = nearest === Infinity ? better : { ...better, distance: nearest };
   }
   return kept;
 }

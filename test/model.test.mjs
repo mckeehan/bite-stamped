@@ -130,6 +130,12 @@ test('eachPlaceOnce lists a place OpenStreetMap has several times once', () => {
   // Not in the journal: the same name close together, unless the addresses differ.
   assert.deepEqual(ids(eachPlaceOnce([at('a', 'Buc-ee’s', 0), at('b', "Buc-ee's", 50), at('c', "Buc-ee's", 300), at('d', 'Shell', 301)])), ['a', 'c', 'd']);
   assert.deepEqual(ids(eachPlaceOnce([at('a', 'Starbucks', 0, { street: '1 Main St' }), at('b', 'Starbucks', 50, { street: '9 Main St' })])), ['a', 'b']);
+  // In any order, and without distances; a street never replaces a venue.
+  assert.deepEqual(eachPlaceOnce([at('a', 'Shell', 50), at('b', 'Shell', 0)]).map((p) => [p.id, p.distance]), [['a', 100]]);
+  assert.deepEqual(eachPlaceOnce([at('a', 'Shell', 0, { distance: undefined }), at('b', 'Shell', 9, { distance: undefined })]).map((p) => p.distance), [undefined]);
+  assert.deepEqual(ids(eachPlaceOnce([at('a', 'Shell', 0, { venue: true }), at('b', 'Shell', 9, { venue: false, street: '1 Main St' })])), ['a']);
+  // By name: another name for the same journal entry stays, to add as a new place.
+  assert.deepEqual(ids(eachPlaceOnce([at('a', 'Walmart', 0, { mine }), at('b', 'Walmart Pharmacy', 5, { mine }), at('c', 'Walmart', 200, { mine })], { byName: true })), ['a', 'b']);
 });
 
 test('visits keep their time, and sort with date-only visits', () => {

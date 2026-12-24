@@ -28,6 +28,11 @@ its [Overpass API](https://wiki.openstreetmap.org/wiki/Overpass_API) (at
   5 miles (8 km) sort in by distance; without it (or offline), all of them,
   most recent first. Typing finds any of them by name, however far away.
   When adding a place to try, they only show once what you type matches.
+- **Each place once:** OpenStreetMap can have a place several times (the
+  shop, its fuel station, the building). Entries of the same name that match
+  the same place in your journal are listed as one, with the journal's
+  address, and so are those of the same name within 100 m, unless their
+  street addresses differ. This goes for Search and Foursquare results too.
 - **Search:** pressing Search looks the name up near you first (about 30 km),
   then anywhere.
 - **Places to try:** when the new place is one to try (added from the
