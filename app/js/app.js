@@ -1,6 +1,6 @@
 import * as repo from './repo.js';
 import {
-  newRestaurant, notePreview, isFoodPlace, placeSymbol, placeGroup, PLACE_GROUPS, PLACE_TYPES, foursquareURL, sortVisits, lastVisit, displayRating, coverImage, matches, placeLine, directionLinks, today, now, findInJournal, distance, parseLatLon,
+  newRestaurant, notePreview, isFoodPlace, placeSymbol, placeGroup, PLACE_GROUPS, PLACE_TYPES, foursquareURL, sortVisits, lastVisit, displayRating, coverImage, matches, placeLine, directionLinks, today, now, findInJournal, eachPlaceOnce, distance, parseLatLon,
 } from './model.js';
 import { renderMarkdown } from './md.js';
 import { searchPlaces, locate, nearbyPlaces, placesAround, formatDistance, fallbackSearch, addressAt, locationOf } from './places.js';
@@ -1648,12 +1648,12 @@ function renderCheckIn() {
       if (covered.has(r) || r.lat === null || r.lon === null) continue;
       places.push({ id: `journal:${r.path}`, name: r.name, lat: r.lat, lon: r.lon, address: [r.address, r.city].filter(Boolean).join(', '), mine: r });
     }
-    const close = places.map((p) => ({ ...p, distance: distance(here, p) })).sort((a, b) => a.distance - b.distance);
+    const close = eachPlaceOnce(places.map((p) => ({ ...p, distance: distance(here, p) })).sort((a, b) => a.distance - b.distance));
     nearest = close;
     const q = fold(input.value.trim());
     if (q) {
       // Typed: any of them whose name (or kind) matches, however far.
-      shown = close.filter((p) => fold(`${p.mine?.name || p.name} ${p.kind || ''} ${p.cuisine || ''}`).includes(q));
+      shown = close.filter((p) => fold(`${p.mine?.name || p.name} ${p.kind || ''} ${p.cuisine || ''} ${p.mine?.type || ''} ${p.mine?.cuisine || ''}`).includes(q));
     } else {
       // Very close first; if little is that close, the nearest ten anyway.
       shown = close.filter((p) => p.distance <= CHECKIN_RADIUS);
@@ -1662,7 +1662,7 @@ function renderCheckIn() {
     shown = shown.slice(0, 40);
     list.innerHTML = shown.map((p, i) => `
       <li${p.mine ? ' class="in-journal"' : ''}><button type="button" data-i="${i}">
-        <span class="place-text"><strong>${esc(p.mine?.name || p.name)}</strong><small>${esc(p.address || p.kind || '')}</small>${
+        <span class="place-text"><strong>${esc(p.mine?.name || p.name)}</strong><small>${esc((p.mine?.address && [p.mine.address, p.mine.city].filter(Boolean).join(', ')) || p.address || p.kind || '')}</small>${
           p.mine ? `<span class="journal-note">✓ ${esc(journalNote(p.mine))}</span>` : ''}</span>
         <span class="place-dist muted">${esc(formatDistance(p.distance))}</span>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>

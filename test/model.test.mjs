@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  fromMarkdown, toMarkdown, newRestaurant, placePath, fileWord, isFoodPlace, typeFromKind, foursquareURL, notePreview, stateCode, mediaDir, displayRating, matches, lastVisit, findInJournal, nameKey, nameMatches, placeSymbol, placeGroup, PLACE_GROUPS, mergeMarkdown, stamp } from '../app/js/model.js';
+  fromMarkdown, toMarkdown, newRestaurant, placePath, fileWord, isFoodPlace, typeFromKind, foursquareURL, notePreview, stateCode, mediaDir, displayRating, matches, lastVisit, findInJournal, eachPlaceOnce, nameKey, nameMatches, placeSymbol, placeGroup, PLACE_GROUPS, mergeMarkdown, stamp } from '../app/js/model.js';
 
 test('a restaurant round-trips through Markdown', () => {
   const r = newRestaurant({
@@ -115,6 +115,21 @@ test('findInJournal matches by loose name and nearby location', () => {
   assert.equal(findInJournal({ name: 'Lunchbox', lat: 35.96, lon: -83.92, street: 'Market St SW' }, journal), journal[3]);
   assert.equal(findInJournal({ name: 'Lunchbox', lat: 35.96, lon: -83.92, street: 'Gay St' }, journal), null);
   assert.equal(nameKey('The Pig & Whistle’s'), 'pig and whistles');
+});
+
+test('eachPlaceOnce lists a place OpenStreetMap has several times once', () => {
+  const at = (id, name, north, more = {}) => ({ id, name, lat: 36 + north / 111195, lon: -84, distance: 100 + north, ...more });
+  const mine = { name: "Buc-ee's" };
+  const other = { name: "Buc-ee's" };
+  const ids = (list) => list.map((p) => p.id);
+  // The same journal entry: one, at the closest distance.
+  const one = eachPlaceOnce([at('a', "Buc-ee's", 0, { mine }), at('b', "Buc-ee's Car Wash", 200, { mine, street: '1 Main St' })]);
+  assert.deepEqual(one.map((p) => [p.id, p.distance]), [['b', 100]]);
+  // Two journal entries stay two, and don't swallow a place that isn't in the journal.
+  assert.deepEqual(ids(eachPlaceOnce([at('a', "Buc-ee's", 0, { mine }), at('b', "Buc-ee's", 10, { mine: other }), at('c', "Buc-ee's", 20)])), ['a', 'b', 'c']);
+  // Not in the journal: the same name close together, unless the addresses differ.
+  assert.deepEqual(ids(eachPlaceOnce([at('a', 'Buc-ee’s', 0), at('b', "Buc-ee's", 50), at('c', "Buc-ee's", 300), at('d', 'Shell', 301)])), ['a', 'c', 'd']);
+  assert.deepEqual(ids(eachPlaceOnce([at('a', 'Starbucks', 0, { street: '1 Main St' }), at('b', 'Starbucks', 50, { street: '9 Main St' })])), ['a', 'b']);
 });
 
 test('visits keep their time, and sort with date-only visits', () => {

@@ -514,3 +514,21 @@ export function findInJournal(place, restaurants) {
   }
   return best;
 }
+
+// Each place once, from a list with `distance`s, closest first: OpenStreetMap
+// can have the shop, the fuel station and the building as places of their own.
+// Those standing for the same journal entry (`mine`) are one; so are those of
+// the same name within 100 m, unless their street addresses differ. The one
+// with a street address stays, with the distance of the closest.
+const SAME_SPOT = 100; // meters
+export function eachPlaceOnce(places) {
+  const kept = [];
+  for (const p of places) {
+    const i = kept.findIndex((k) => (p.mine || k.mine ? p.mine === k.mine
+      : nameKey(p.name) && nameKey(p.name) === nameKey(k.name) && distance(p, k) <= SAME_SPOT
+        && (!p.street || !k.street || streetKey(p.street) === streetKey(k.street))));
+    if (i < 0) kept.push(p);
+    else if (!kept[i].street && p.street) kept[i] = { ...p, distance: kept[i].distance };
+  }
+  return kept;
+}

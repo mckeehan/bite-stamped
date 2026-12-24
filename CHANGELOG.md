@@ -20,6 +20,16 @@ The commit of each release is tagged in git with its version, `vX.Y.Z`
 without a commit of their own (1.1.0, 1.1.1, 2.0.1, 2.2.0, 2.3.0, 2.4.0,
 2.12.1), have no tag.
 
+## [2.31.1] - 2026-12-24
+
+### Fixed
+
+- Check in lists a place once when OpenStreetMap has it several times (a
+  Buc-ee's as a shop, a fuel station and a building, say). Entries standing
+  for the same place in your journal are one, with your journal's address
+  and the closest distance; so are places not in your journal with the same
+  name within 100 m, unless their street addresses differ.
+
 ## [2.31.0] - 2026-12-05
 
 ### Changed

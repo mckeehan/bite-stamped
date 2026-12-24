@@ -88,7 +88,11 @@ two) its places complete it and Nominatim stops. Overpass leaves out the
 town, so checking in at one of its places looks the address up first. Where
 there are fewer than three places that close, it also searches about 3 km
 around (the kinds above, the same two ways) and lists the nearest ten,
-saying that nothing is within 600 m. Tapping one records a visit for the current date and time
+saying that nothing is within 600 m. A place OpenStreetMap has several
+times (the shop, its fuel station, the building) is listed once: entries
+that match the same place in your journal are one, with the journal's
+address, and so are those of the same name within 100 m, unless their street
+addresses differ. Tapping one records a visit for the current date and time
 straight away and opens it, to add a rating, people and notes ("Add to
 Journal" keeps them; the X in the corner takes the check-in back, removing the
 visit, and the place if the check-in added it). Offline, it
