@@ -159,12 +159,11 @@ export function toICS(restaurants, { appURL = '', now = new Date(), timeZone = S
       const n = (seen.get(v.date) || 0) + 1;
       seen.set(v.date, n);
       const details = [
+        [r.city, r.state].filter(Boolean).join(', '),
         v.rating ? `${'★'.repeat(v.rating)}${'☆'.repeat(5 - v.rating)}` : '',
         r.cuisine,
         v.people.length ? `With ${v.people.join(', ')}` : '',
         v.notes,
-        // As a Markdown link: apps that show Markdown make it "details".
-        link ? `[details](<${link}>)` : '',
       ].filter(Boolean).join('\n');
       lines.push(
         'BEGIN:VEVENT',

@@ -20,6 +20,14 @@ The commit of each release is tagged in git with its version, `vX.Y.Z`
 without a commit of their own (1.1.0, 1.1.1, 2.0.1, 2.2.0, 2.3.0, 2.4.0,
 2.12.1), have no tag.
 
+## [2.31.3] - 2026-12-27
+
+### Changed
+
+- Calendar events: the description starts with the city and state, and no
+  longer ends with a "details" link, which the event's URL already has.
+  Restart the server for this one.
+
 ## [2.31.2] - 2026-12-24
 
 ### Fixed

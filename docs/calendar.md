@@ -35,9 +35,9 @@ One event per visit, titled with the place's name:
 - A visit with only a date is an all-day event.
 - The location is the place's address (and its coordinates, so maps
   can find it).
-- The notes have the visit's rating as stars, the cuisine, who was there,
-  the visit's notes and a link to the place in the app, written as a
-  Markdown link (`[details](<link>)`); the event's URL is the plain link.
+- The notes start with the city and state, then have the visit's rating as
+  stars, the cuisine, who was there and the visit's notes.
+- The event's URL is a link to the place in the app.
 
 Events are marked "free", so they don't block time in your calendar.
 
